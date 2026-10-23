@@ -885,9 +885,10 @@ void return_to_menu()
     disp_menu();
 }
 
-/* Show the charging screen while its text scrolls through once, or until a key
- * is pressed, so the badge stays usable while plugged in. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.1.3"
+/* Startup screen: the battery beside the firmware name scrolling through once,
+ * or until a key is pressed. The battery blinks while charging, otherwise it
+ * shows the charge level. */
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.2.0"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
@@ -906,14 +907,8 @@ static void fb_scroll_text(const char *s, int len, int col, int row, int pos)
 	}
 }
 
-static void disp_charging()
+static void disp_startup()
 {
-	if (!charging_status()) {
-		disp_bat_stt(batt_raw2percent(batt_raw()), 7, 2);
-		DelayMs(500);
-		return;
-	}
-
 	const int len = sizeof(CHARGING_TEXT) - 1;
 	const int steps = (LED_COLS - CHARGING_TEXT_COL) + len * 6;
 	int percent = 0, blink = 0;
@@ -924,8 +919,8 @@ static void disp_charging()
 		if (t % (CHARGING_BLINK_MS / CHARGING_COL_MS) == 0) {
 			btn_tick();
 			percent = batt_raw2percent(batt_raw());
+			blink = charging_status() ? !blink : 1;
 			disp_bat_stt(blink ? percent : 0, 1, 2);
-			blink = !blink;
 		}
 		fb_scroll_text(CHARGING_TEXT, len, CHARGING_TEXT_COL, 2, t);
 		fb_busy = 0;
@@ -1068,7 +1063,7 @@ int main()
 #endif
 
 	power_init();
-	disp_charging();
+	disp_startup();
 	cfg_init();
 	xbm_t spl = {
 		.bits = badge_cfg.splash_bm_bits,
