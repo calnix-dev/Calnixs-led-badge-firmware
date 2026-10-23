@@ -94,6 +94,8 @@ bm_t *flash2newbm(uint32_t n)
 
 	if (!memcmp(header.ext_magic, "TL", 2)) {
 		bm->is_inverted = (header.invert & (1 << n)) != 0;
+		bm->border_style = header.border_style[n];
+		bm->border_size = (header.border_size[n / 2] >> (n % 2 * 4)) & 0x0F;
 		if (header.bands[n] > 1 && bm->width % header.bands[n] == 0) {
 			bm->bands = header.bands[n];
 			bm->width /= bm->bands;

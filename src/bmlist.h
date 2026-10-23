@@ -9,6 +9,8 @@ typedef struct bm_st {
 	uint16_t    width;     // of one band
 	uint8_t     bands;     // 11-row bands stacked vertically; 0 or 1 for normal bitmaps
 	uint8_t     modes;
+	uint8_t     border_style; // see data_legacy_t
+	uint8_t     border_size;
 	int         is_flash;
 	int         is_marquee;
 	int         is_inverted;

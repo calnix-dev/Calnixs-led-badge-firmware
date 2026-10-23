@@ -3,6 +3,7 @@
 #include "xbm.h"
 #include "leddrv.h"
 #include "bmlist.h"
+#include "data.h"
 #include "debug.h"
 
 #define ANI_ANIMATION_STEPS     (5) // steps
@@ -552,20 +553,42 @@ int ani_picture(bm_t *bm, uint16_t *fb)
 	return mod(bm->anim_step, total_steps);
 }
 
+/* Marching border: dashes moving around the edge, drawn over the image, as set
+ * per message (see data_legacy_t). Each pixel's place along the border comes
+ * from the edge it's on; the top and bottom take the corners. */
 void ani_marque(bm_t *bm, uint16_t *fb, int step)
 {
-	int tpl = 0b000100010001;
-
-	int i;
-	for (i = 0 ; i < LED_COLS - 1; i++) {
-		fb[i] = fb[i] & ~((1 << (LED_ROWS - 1)) | 1);
-
-		fb[i] |= !!(tpl & (1 << ((step + i) % 4)) );
-		fb[i] |= !!(tpl & (1 << mod(-step + i - 2, 4))) << (LED_ROWS - 1);
+	int on = 1, period = 4, shift = step; // counterclockwise
+	if (bm->border_style & BORDER_CUSTOM) {
+		on = BORDER_ON(bm->border_style);
+		period = on + BORDER_GAP(bm->border_style);
+		if (bm->border_style & BORDER_CW)
+			shift = -step;
 	}
+	int rows = BORDER_ROWS(bm->border_size);
+	int cols = BORDER_COLS(bm->border_size);
+	const int right = LED_COLS - 1, bottom = LED_ROWS - 1;
 
-	fb[0] = tpl << (step % 4);
-	fb[LED_COLS - 1] = tpl >> ((step + 3) % 4);
+	for (int x = 0; x < LED_COLS; x++) {
+		for (int y = 0; y < LED_ROWS; y++) {
+			int p;
+			if (y < rows)
+				p = x;
+			else if (y > bottom - rows)
+				p = right + bottom + (right - x);
+			else if (x > right - cols)
+				p = right + y;
+			else if (x < cols)
+				p = 2 * right + bottom + (bottom - y);
+			else
+				continue;
+
+			if (mod(p + shift, period) < on)
+				fb[x] |= 1 << y;
+			else
+				fb[x] &= ~(1 << y);
+		}
+	}
 }
 
 void ani_flash(bm_t *bm, uint16_t *fb, int step)

@@ -16,7 +16,11 @@ typedef struct {
 
 	uint16_t sizes[8]; // big endian
 
-	uint8_t pad6[6];
+	/* Marching border thickness, a nibble per message (message 2k in the low
+	 * nibble of byte k): bits 0-1 rows at top and bottom minus 1, bits 2-3
+	 * columns at the sides minus 1 */
+	uint8_t border_size[4];
+	uint8_t pad2[2];
 	uint8_t timestamp[6];
 	uint8_t ext_magic[2]; // "TL" when the extension fields (invert, bands) are valid
 	uint8_t invert;       // bitmask: show message n inverted, lighting the empty space too
@@ -25,10 +29,19 @@ typedef struct {
 	/* Tall images: message n is bands[n] 11-row bands stacked top to bottom, stored
 	 * one after another as if side by side. 0 or 1 means a normal 11-row bitmap. */
 	uint8_t bands[8];
-	uint8_t separator[8];
+	/* Marching border style per message; 0 for the default (1 on, 3 off,
+	 * counterclockwise), else BORDER_CUSTOM with the fields below */
+	uint8_t border_style[8];
 
 	uint8_t *bitmapdata;
 }  __attribute__((packed)) data_legacy_t;
+
+#define BORDER_CUSTOM         (1 << 7)
+#define BORDER_CW             (1 << 6)
+#define BORDER_ON(style)      (((style) & 7) + 1)        // lit pixels per dash
+#define BORDER_GAP(style)     ((((style) >> 3) & 7) + 1) // dark pixels between dashes
+#define BORDER_ROWS(size)     (((size) & 3) + 1)
+#define BORDER_COLS(size)     ((((size) >> 2) & 3) + 1)
 
 #define LEGACY_TRANSFER_WIDTH (16)
 #define LEGACY_HEADER_SIZE (sizeof(data_legacy_t) - sizeof(uint8_t *))
