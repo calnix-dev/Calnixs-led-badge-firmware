@@ -725,7 +725,7 @@ static void disp_brightness_submenu()
 	for (int b = 0; b < BRIGHTNESS_LEVELS; b++) {
 		int x = 4 + b * 10; // 8 wide, 2 apart
 		for (int i = 0; i < 8; i++)
-			fb[x + i] = (b <= level || i == 0 || i == 7) ? full : edge;
+			fb[x + i] |= (b <= level || i == 0 || i == 7) ? full : edge; // under the label
 	}
 	fb_busy = 0;
 }
@@ -887,7 +887,7 @@ void return_to_menu()
 
 /* Show the charging screen while its text scrolls through once, or until a key
  * is pressed, so the badge stays usable while plugged in. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.1.0"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.1.1"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
