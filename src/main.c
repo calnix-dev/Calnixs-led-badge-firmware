@@ -104,6 +104,7 @@ volatile int fb_busy;
 static volatile struct {
 	uint32_t count, overruns;
 	uint32_t entry_max[2], exit_max[2];
+	uint32_t early_releases; // columns released early by TMR1
 } isr_stats;
 static uint8_t diag_reply[64];
 volatile int mode, is_play_sequentially = 1;
@@ -194,6 +195,9 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		};
 
 		bm_t *bm = bmlist_current();
+		/* Draw the frame and its overlays as one: the border and blink are drawn
+		 * over it afterwards, and a refresh in between shows them flicker */
+		fb_busy = 1;
 		fb_invert = bm->is_inverted ? (1 << LED_ROWS) - 1 : 0;
 		if (animations[LEGACY_GET_ANIMATION(bm->modes)])
 			if (animations[LEGACY_GET_ANIMATION(bm->modes)](bm, fb) == 0
@@ -207,6 +211,7 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		if (bm->is_marquee) {
 			ani_marque(bm, fb, marque_step);
 		}
+		fb_busy = 0;
 
 		uint32_t t = ANI_SPEED_STRATEGY(LEGACY_GET_SPEED(bm->modes));
 		tmos_start_task(common_taskid, ANI_NEXT_STEP, t / 625);
@@ -218,7 +223,9 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		bm_t *bm = bmlist_current();
 		marque_step++;
 		if (bm->is_marquee) {
+			fb_busy = 1;
 			ani_marque(bm, fb, marque_step);
+			fb_busy = 0;
 		}
 
 		return events ^ ANI_MARQUE;
@@ -240,12 +247,14 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		bm_t *bm = bmlist_current();
 		flash_step++;
 
+		fb_busy = 1;
 		if (bm->is_flash) {
 			ani_flash(bm, fb, flash_step);
 		}
 		if (bm->is_marquee) {
 			ani_marque(bm, fb, marque_step);
 		}
+		fb_busy = 0;
 
 		return events ^ ANI_FLASH;
 	}
@@ -911,7 +920,7 @@ static void diag_command(uint8_t *buf, uint16_t len)
 		isr_stats.count, isr_stats.overruns,
 		isr_stats.entry_max[0], isr_stats.exit_max[0],
 		isr_stats.entry_max[1], isr_stats.exit_max[1],
-		led_comp,
+		led_comp, isr_stats.early_releases,
 	};
 	memset(diag_reply, 0, sizeof(diag_reply));
 	memcpy(diag_reply, "DIAGr", 5);
@@ -1038,6 +1047,7 @@ void TMR1_IRQHandler(void)
 	if (col_lit && col_lit == col_armed) {
 		leds_releaseall();
 		col_lit = 0;
+		isr_stats.early_releases++;
 	}
 	TMR1_ClearITFlag(TMR0_3_IT_CYC_END);
 }
