@@ -888,7 +888,7 @@ void return_to_menu()
 /* Startup screen: the battery beside the firmware name scrolling through once,
  * or until a key is pressed. The battery blinks while charging, otherwise it
  * shows the charge level. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.2.0"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.2.1"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
@@ -912,6 +912,9 @@ static void disp_startup()
 	const int len = sizeof(CHARGING_TEXT) - 1;
 	const int steps = (LED_COLS - CHARGING_TEXT_COL) + len * 6;
 	int percent = 0, blink = 0;
+	// Not the press that woke the badge: only a new one skips this
+	while (isPressed(KEY1) || isPressed(KEY2))
+		DelayMs(10);
 	for (int t = 0; t < steps; t++) {
 		if (isPressed(KEY1) || isPressed(KEY2))
 			break;
