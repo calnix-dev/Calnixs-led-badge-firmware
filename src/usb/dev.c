@@ -54,6 +54,9 @@ static uint16_t product_info[] = {
 	'T', 'a', 'l', 'l' /* host apps look for this to enable tall images */
 };
 
+#define VERSION_CHAR(n) ((n) < sizeof(VERSION) - 1 ? \
+		VERSION[(n) < sizeof(VERSION) - 1 ? (n) : 0] : ' ')
+
 static uint16_t serial_number[] = {
 #ifndef HARDWARE_REV1
 	4 +
@@ -68,16 +71,16 @@ static uint16_t serial_number[] = {
 #endif
 	' ',
 	'f', 'w', ':',' ',
-	/* vX.Y */
-	VERSION[0],
-	VERSION[1],
-	VERSION[2],
-	VERSION[3],
-	VERSION[4],
-	VERSION[5],
-	VERSION[6],
-	VERSION[7],
-	VERSION[8]
+	/* vX.Y, padded with spaces when shorter, as a tag alone like v1.0.1 is */
+	VERSION_CHAR(0),
+	VERSION_CHAR(1),
+	VERSION_CHAR(2),
+	VERSION_CHAR(3),
+	VERSION_CHAR(4),
+	VERSION_CHAR(5),
+	VERSION_CHAR(6),
+	VERSION_CHAR(7),
+	VERSION_CHAR(8)
 };
 
 static void desc_dev(USB_SETUP_REQ *request)
