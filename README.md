@@ -1,3 +1,81 @@
+# Nick's badge firmware
+
+Custom firmware for the **B1133C** LED name badge (WCH CH582M, 44×11 LEDs, USB-C, two
+keys, soldered battery), built on [FOSSASIA's badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware).
+It pairs with the [Nick's Badge app](https://github.com/Nixntric/nicks-badge-app), and
+still works with FOSSASIA's Badge Magic app over Bluetooth and USB.
+
+> **Only for the B1133C board.** Read FOSSASIA's warning below first: the original
+> factory firmware can't be backed up, so flashing the wrong badge can't be undone.
+
+## What it adds
+
+- **Flash mode without opening the badge:** hold the lower key for 5 seconds. The screen
+  goes dark and the badge waits in the chip's bootloader for new firmware.
+- **Startup screen** showing the battery, "NICK'S BADGE FIRMWARE" and the version, then a
+  PIPR / PIXE splash in the FOSSASIA logo style.
+- **Brightness** in the badge menu, with four levels, saved across restarts.
+- **Tall images** that scroll their full height, and **inverted messages** that light the
+  whole display around an image.
+- **Marching border** settings per message: dash length, gap, thickness and direction.
+- **Display:** about 90 Hz refresh, no ghost pixels, no flicker under the border.
+- **Fixes to upstream:**
+  - Settings survived only one save, because flash was rewritten without erasing it first.
+  - The Snake high score overwrote the settings.
+  - On two-key badges, OFF woke the badge straight back up.
+  - Stray LEDs lit at startup.
+- **USB serial number with the chip ID** (`BM1144-C fw: v1.3.2 id:…`), so apps can tell
+  badges apart.
+
+See [CHANGELOG.md](CHANGELOG.md) for every version.
+
+## Flashing
+
+Download the `.bin` from [Releases](../../releases), or build it (below). You need
+[wchisp](https://github.com/ch32-rs/wchisp).
+
+1. Put the badge in flash mode:
+   - **Running this firmware already:** plug it in and hold the lower key for 5 seconds.
+   - **Stock or older firmware:** plug it in while holding the lower key. With the
+     battery soldered on, the badge never powers off, so you have to force a power-on
+     reset: hold the lower key and briefly short capacitor C3 (see [CH582.md](CH582.md)).
+2. Run `wchisp flash nicks-badge-firmware-v1.3.2-b1133c.bin`. Or, much easier, use the
+   app's **Update Firmware** button, which waits for the badge and flashes it for you.
+
+The bootloader waits about 10 seconds for a flasher, so start the flasher first.
+
+## Building
+
+With the [xPack RISC-V GCC](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases)
+toolchain:
+
+    make BUILD_DIR=build KEY_COUNT=2 HARDWARE_B1133C=1 PREFIX=/path/to/xpack/bin/riscv-none-elf-
+
+The image is `build/badgemagic-ch582.bin`. The version comes from `git describe`, so build
+from a tag for a clean version string.
+
+## Upload format additions
+
+Uploads use the stock "wang" format. This firmware reads extra settings from header bytes
+that stock firmware ignores. They only take effect when bytes 44–45 are `"TL"`:
+
+| Bytes  | Meaning |
+|--------|---------|
+| 32–35  | Border thickness: a nibble per message (message 2k in the low nibble of byte k). Bits 0–1 are rows at top and bottom minus 1; bits 2–3 are columns at the sides minus 1 |
+| 46     | Invert: bit n shows message n inverted |
+| 48–55  | Tall images: message n is this many 11-row bands, stacked top to bottom |
+| 56–63  | Border style per message: bit 7 custom, bit 6 clockwise, bits 3–5 gap − 1, bits 0–2 dash − 1 |
+
+## Credits
+
+FOSSASIA and the badgemagic-firmware contributors, whose firmware this is built on.
+arakonon, for building with mainline GCC (FOSSASIA PR #205). The flash-mode method
+follows WCH's own notes on entering the CH58x bootloader from an application.
+
+Apache-2.0, like the original. FOSSASIA's README follows.
+
+---
+
 # badgemagic-firmware
 
 Hardware details and information to build an open firmware for Bluetooth LED badges, compatible with [Badge Magic app](https://github.com/fossasia/badgemagic-app)
