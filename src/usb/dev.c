@@ -1,4 +1,5 @@
 #include "CH58x_common.h"
+#include "ISP583.h"
 
 #include "utils.h"
 #include "debug.h"
@@ -54,34 +55,42 @@ static uint16_t product_info[] = {
 	'T', 'a', 'l', 'l' /* host apps look for this to enable tall images */
 };
 
-#define VERSION_CHAR(n) ((n) < sizeof(VERSION) - 1 ? \
-		VERSION[(n) < sizeof(VERSION) - 1 ? (n) : 0] : ' ')
-
-static uint16_t serial_number[] = {
-#ifndef HARDWARE_REV1
-	4 +
+/* Serial number: "BM1144-C fw: <version> id:<chip ID>", built at startup by
+ * usb_serial_init(). The chip ID (its factory MAC address) tells badges apart. */
+#ifdef HARDWARE_REV1
+#define SERIAL_PREFIX "BM1144 fw: "
+#else
+#define SERIAL_PREFIX "BM1144-C fw: "
 #endif
-	(12 + sizeof(VERSION_ABBR) - 1) * 2 | /* bLength */
-	0x03 << 8, /* bDescriptorType */
+#define SERIAL_MAX_CHARS (sizeof(SERIAL_PREFIX) - 1 + sizeof(VERSION) - 1 + 4 + 12)
+static uint16_t serial_number[1 + SERIAL_MAX_CHARS];
 
-	/* bString */
-	'B', 'M', '1', '1', '4', '4', 
-#ifndef HARDWARE_REV1
-	'-', 'C',
-#endif
-	' ',
-	'f', 'w', ':',' ',
-	/* vX.Y, padded with spaces when shorter, as a tag alone like v1.0.1 is */
-	VERSION_CHAR(0),
-	VERSION_CHAR(1),
-	VERSION_CHAR(2),
-	VERSION_CHAR(3),
-	VERSION_CHAR(4),
-	VERSION_CHAR(5),
-	VERSION_CHAR(6),
-	VERSION_CHAR(7),
-	VERSION_CHAR(8)
-};
+static int serial_put(int n, const char *s)
+{
+	while (*s && n < SERIAL_MAX_CHARS)
+		serial_number[1 + n++] = *s++;
+	return n;
+}
+
+void usb_serial_init(void)
+{
+	static const char hex[] = "0123456789abcdef";
+	uint8_t mac[6];
+	char id[13];
+
+	GetMACAddress(mac);
+	for (int i = 0; i < 6; i++) { // most significant byte first, as usually written
+		id[2 * i] = hex[mac[5 - i] >> 4];
+		id[2 * i + 1] = hex[mac[5 - i] & 0x0f];
+	}
+	id[12] = '\0';
+
+	int n = serial_put(0, SERIAL_PREFIX);
+	n = serial_put(n, VERSION);
+	n = serial_put(n, " id:");
+	n = serial_put(n, id);
+	serial_number[0] = (2 + 2 * n) | 0x03 << 8; // bLength, bDescriptorType
+}
 
 static void desc_dev(USB_SETUP_REQ *request)
 {

@@ -3,6 +3,7 @@
 #include "CH58x_common.h"
 
 #include "utils.h"
+#include "usb.h"
 
 uint8_t *cfg_desc;
 
@@ -122,6 +123,7 @@ void hiddev_init();
 void cdc_acm_init();
 
 void usb_start() {
+	usb_serial_init();
 	cfg_desc_append(&cfg_static);
 
 	ctrl_init();
