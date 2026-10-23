@@ -2,6 +2,12 @@
 
 Nick's badge firmware, for the B1133C badge. Versions follow [semantic versioning](https://semver.org).
 
+## v1.3.3
+- Fixes the badge freezing on startup after waking it with the upper key. The startup
+  screen handed the waking press to the menu before the badge was set up: holding the
+  key half a second or more selected the first menu item and froze it. Presses made
+  before the menu appears are now ignored.
+
 ## v1.3.2
 - OFF wakes on the upper key only. On USB, the charger's status changing by itself used
   to wake the badge straight back up.

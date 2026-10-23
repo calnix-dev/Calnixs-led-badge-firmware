@@ -23,5 +23,6 @@ void btn_onLongPress(int key, void (*handler)(void));
 void btn_init();
 void btn_init_task(void);
 void btn_tick(void);
+void btn_discard(void);
 
 #endif /* __BUTTON_H__ */

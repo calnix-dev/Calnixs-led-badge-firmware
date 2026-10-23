@@ -888,7 +888,7 @@ void return_to_menu()
 /* Startup screen: the battery beside the firmware name scrolling through once,
  * or until a key is pressed. The battery blinks while charging, otherwise it
  * shows the charge level. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.3.2"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.3.3"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
@@ -920,7 +920,6 @@ static void disp_startup()
 			break;
 		fb_busy = 1;
 		if (t % (CHARGING_BLINK_MS / CHARGING_COL_MS) == 0) {
-			btn_tick();
 			percent = batt_raw2percent(batt_raw());
 			blink = charging_status() ? !blink : 1;
 			disp_bat_stt(blink ? percent : 0, 1, 2);
@@ -1093,6 +1092,9 @@ int main()
 	pong_init();
 	stop_all_animation();
 
+	/* Presses before now, like the one that woke the badge, mean nothing to the
+	 * menu. Running their handlers earlier, before TMOS was set up, froze it. */
+	btn_discard();
 	mode = MENU;
 	disp_menu();
 	while (1) {

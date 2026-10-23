@@ -44,6 +44,15 @@ void btn_onLongPress(int key, void (*handler)(void))
 	longPressHandler[key] = handler;
 }
 
+/* Forget presses no handler has seen yet, such as the one that woke the badge */
+void btn_discard(void)
+{
+	for (int i = 0; i < KEY_INDEX; i++) {
+		onePressPending[i] = false;
+		longPressPending[i] = false;
+	}
+}
+
 void btn_tick(void)
 {
 	for (int i = 0; i < KEY_INDEX; i++) {

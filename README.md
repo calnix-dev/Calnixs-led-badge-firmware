@@ -24,7 +24,7 @@ still works with FOSSASIA's Badge Magic app over Bluetooth and USB.
   - The Snake high score overwrote the settings.
   - On two-key badges, OFF woke the badge straight back up.
   - Stray LEDs lit at startup.
-- **USB serial number with the chip ID** (`BM1144-C fw: v1.3.2 id:…`), so apps can tell
+- **USB serial number with the chip ID** (`BM1144-C fw: v1.3.3 id:…`), so apps can tell
   badges apart.
 
 See [CHANGELOG.md](CHANGELOG.md) for every version.
@@ -39,7 +39,7 @@ Download the `.bin` from [Releases](../../releases), or build it (below). You ne
    - **Stock or older firmware:** plug it in while holding the lower key. With the
      battery soldered on, the badge never powers off, so you have to force a power-on
      reset: hold the lower key and briefly short capacitor C3 (see [CH582.md](CH582.md)).
-2. Run `wchisp flash nicks-badge-firmware-v1.3.2-b1133c.bin`. Or, much easier, use the
+2. Run `wchisp flash nicks-badge-firmware-v1.3.3-b1133c.bin`. Or, much easier, use the
    app's **Update Firmware** button, which waits for the badge and flashes it for you.
 
 The bootloader waits about 10 seconds for a flasher, so start the flasher first.
