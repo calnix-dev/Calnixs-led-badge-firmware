@@ -885,7 +885,8 @@ void handle_after_rx()
 /* Diagnostics over USB HID (see diag.py): "DIAG" then a command byte.
  *   'R'                   report refresh settings and timing stats, reset stats
  *   'S' key value(u32 LE) set a refresh setting, then report:
- *        1 interrupt rate (Hz), 2 park mode, 3 strong-drive threshold, 4 brightness
+ *        1 interrupt rate (Hz), 2 park mode, 3 strong-drive threshold, 4 brightness,
+ *        6 brightness evening (percent, see release_after())
  * Packets end in 0xA6 0xD1 so image data can't be mistaken for one. The report
  * goes back as a 64-byte input report: "DIAG", 'r', then u32 LE values. */
 static void diag_command(uint8_t *buf, uint16_t len)
@@ -900,6 +901,7 @@ static void diag_command(uint8_t *buf, uint16_t len)
 		case 2: led_park_mode = v; break;
 		case 3: led_strong_thres = v; break;
 		case 4: badge_cfg.led_brightness = v & 3; break;
+		case 6: led_comp = v > 100 ? 100 : v; break;
 		}
 	}
 
@@ -909,6 +911,7 @@ static void diag_command(uint8_t *buf, uint16_t len)
 		isr_stats.count, isr_stats.overruns,
 		isr_stats.entry_max[0], isr_stats.exit_max[0],
 		isr_stats.entry_max[1], isr_stats.exit_max[1],
+		led_comp,
 	};
 	memset(diag_reply, 0, sizeof(diag_reply));
 	memcpy(diag_reply, "DIAGr", 5);
@@ -947,6 +950,10 @@ int main()
 	TMR0_TimerInit(FREQ_SYS / LED_REFRESH_IRQ_HZ);
 	TMR0_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
 	PFIC_EnableIRQ(TMR0_IRQn);
+	// One-shot that releases columns early, see release_after()
+	R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR;
+	TMR1_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
+	PFIC_EnableIRQ(TMR1_IRQn);
 
 	bmlist_init(LED_COLS * 4);
 
@@ -993,11 +1000,53 @@ int main()
 	}
 }
 
+/* The double column lit now, plus one; 0 once released. TMR1 releases only the
+ * column it was started for, in case its interrupt runs after the next one is lit. */
+static volatile int col_lit, col_armed;
+
+/* A column pin supplies all the lit LEDs in its column, and its current is
+ * limited, so LEDs in a column with few lit share more of it and look brighter.
+ * To even that out, such columns are released early by TMR1, as a one-shot
+ * started once the column is on: lit time scales towards proportional to the
+ * lit LED count as led_comp goes from 0 to 100 percent. */
+__HIGH_CODE
+static void release_after(int on_count, int slots)
+{
+	if (!led_comp || on_count >= LED_DCOL_LEDS)
+		return;
+
+	uint32_t now = R32_TMR0_COUNT; // the column has been on since about now
+	uint32_t end = slots * R32_TMR0_CNT_END; // when TMR0 releases it anyway
+	if (now >= end)
+		return;
+	uint32_t scale = 100 * LED_DCOL_LEDS - led_comp * (LED_DCOL_LEDS - on_count);
+	uint32_t t = (end - now) * scale / (100 * LED_DCOL_LEDS);
+
+	col_armed = col_lit;
+	R32_TMR1_CNT_END = t ? t : 1;
+	R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR;
+	R8_TMR1_CTRL_MOD = RB_TMR_COUNT_EN;
+}
+
+__INTERRUPT
+__HIGH_CODE
+void TMR1_IRQHandler(void)
+{
+	if (!TMR1_GetITFlag(TMR0_3_IT_CYC_END))
+		return; // cleared by TMR0 after it was raised: stale
+	R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR; // one-shot: stop
+	if (col_lit && col_lit == col_armed) {
+		leds_releaseall();
+		col_lit = 0;
+	}
+	TMR1_ClearITFlag(TMR0_3_IT_CYC_END);
+}
+
 __INTERRUPT
 __HIGH_CODE
 void TMR0_IRQHandler(void)
 {
-	static int i, lit;
+	static int i;
 	static uint16_t shown[LED_COLS];
 	int state;
 
@@ -1013,14 +1062,17 @@ void TMR0_IRQHandler(void)
 				for (int k = 0; k < LED_COLS; k++)
 					shown[k] = fb[k] ^ fb_invert;
 			}
-			led_write2dcol(i >> 2, shown[i >> 1], shown[(i >> 1) + 1]);
-			lit = 1;
+			R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR; // stop a one-shot still pending
+			TMR1_ClearITFlag(TMR0_3_IT_CYC_END);
+			int n = led_write2dcol(i >> 2, shown[i >> 1], shown[(i >> 1) + 1]);
+			col_lit = (i >> 2) + 1;
+			release_after(n, (badge_cfg.led_brightness & 3) + 1);
 		}
 		/* Release once per column; repeating it in the remaining slots only
 		 * wastes interrupt time, which shows as flicker at high refresh rates. */
-		else if (lit && state > (badge_cfg.led_brightness&3)) {
+		else if (col_lit && state > (badge_cfg.led_brightness&3)) {
 			leds_releaseall();
-			lit = 0;
+			col_lit = 0;
 		}
 
 		uint32_t t_exit = R32_TMR0_COUNT;
@@ -1035,4 +1087,4 @@ void TMR0_IRQHandler(void)
 
 		TMR0_ClearITFlag(TMR0_3_IT_CYC_END);
 	}
-}
+}

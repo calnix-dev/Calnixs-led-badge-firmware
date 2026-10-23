@@ -45,6 +45,7 @@ static const pindesc_t *g_lit_col; // column pin currently switched on, if any
 
 volatile uint8_t led_park_mode = LED_PARK_MID;
 volatile uint8_t led_strong_thres = 5;
+volatile uint8_t led_comp = 50;
 
 /* Park this bank's LED pins: inputs with pull-up and pull-down (PD_DRV is a
  * pull-down enable on inputs) holding them near mid-supply. */
@@ -137,7 +138,8 @@ void leds_releaseall() {
 	bank_park(&g_PinBanks.B);
 }
 
-static void led_write2dcol_raw(int dcol, uint32_t val)
+/* Light column dcol's lit pixels; returns how many there are */
+static int led_write2dcol_raw(int dcol, uint32_t val)
 {
 	const pindesc_t *col = &led_pins[dcol];
 	uint32_t dir_A = 0, dir_B = 0;
@@ -170,6 +172,7 @@ static void led_write2dcol_raw(int dcol, uint32_t val)
 	REG32(col->bank, GPIO_PD_DRV) |= strong & col->pin_mask;
 	REG32(col->bank, GPIO_DIR) |= col->pin_mask;
 	g_lit_col = col;
+	return on_count;
 }
 
 static uint32_t combine_cols(uint16_t col1_val, uint16_t col2_val)
@@ -188,7 +191,7 @@ static uint32_t combine_cols(uint16_t col1_val, uint16_t col2_val)
 	return dval;
 }
 
-void led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val)
+int led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val)
 {
 	// first leds in first two columns are switched
 	if (dcol == 0) {
@@ -197,7 +200,7 @@ void led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val)
 		col1_val = (col1_val & 0xFFFE) | b2;
 		col2_val = (col2_val & 0xFFFE) | b1;
 	}
-	led_write2dcol_raw(dcol, combine_cols(col1_val, col2_val));
+	return led_write2dcol_raw(dcol, combine_cols(col1_val, col2_val));
 }
 
 void led_write2row_raw(int row, int which_half, uint32_t val)
