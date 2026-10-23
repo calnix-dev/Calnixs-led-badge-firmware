@@ -73,6 +73,7 @@ void power_init()
 {
 	Calibration_LSI(Level_128);
 	GPIOA_ModeCfg(GPIO_Pin_5, GPIO_ModeIN_Floating);
+	GPIOA_ModeCfg(CHARGE_STT_PIN, GPIO_ModeIN_PU);
 	ADC_ExtSingleChSampInit(SampleFreq_3_2, ADC_PGA_0);
 
 	int16_t adc_calib = ADC_DataCalib_Rough();
@@ -96,9 +97,10 @@ int batt_raw()
 	return ret / 20;
 }
 
+/* The pin is set up by power_init(): setting it up here, while the display
+ * refreshes, could light stray LEDs (see main()) */
 int charging_status()
 {
-	GPIOA_ModeCfg(CHARGE_STT_PIN, GPIO_ModeIN_PU);
 	return GPIOA_ReadPortPin(CHARGE_STT_PIN) == 0;
 }
 

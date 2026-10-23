@@ -49,16 +49,16 @@ static const char *menu_labels[] = {
 	"BT-PAIRING",
 	"CLOCK MODE",
 	"GAMES",
-	"SECURITY",
 	"BRIGHTNESS",
+	"SECURITY",
 	"OFF"
 };
 #define MENU_IDX_ANIMATION 0
 #define MENU_IDX_BLE       1
 #define MENU_IDX_CLOCK     2
 #define MENU_IDX_GAMES     3
-#define MENU_IDX_SECURITY  4
-#define MENU_IDX_BRIGHTNESS 5
+#define MENU_IDX_BRIGHTNESS 4
+#define MENU_IDX_SECURITY  5
 #define MENU_IDX_OFF       6
 
 #define LED_REFRESH_IRQ_HZ    (8000)
@@ -888,7 +888,7 @@ void return_to_menu()
 /* Startup screen: the battery beside the firmware name scrolling through once,
  * or until a key is pressed. The battery blinks while charging, otherwise it
  * shows the charge level. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.3.0"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.3.1"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
@@ -1041,17 +1041,6 @@ int main()
 	usb_start();
 
 	led_init();
-	/* Each full refresh takes 88 interrupts. Upstream ran at 4 kHz (~45 Hz refresh),
-	 * which visibly flickers; 8 kHz gives ~90 Hz. Lighting a column takes up to
-	 * ~85 us running from flash (measured with diag.py), so 16 kHz overruns. */
-	TMR0_TimerInit(FREQ_SYS / LED_REFRESH_IRQ_HZ);
-	TMR0_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
-	PFIC_EnableIRQ(TMR0_IRQn);
-	// One-shot that releases columns early, see release_after()
-	R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR;
-	TMR1_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
-	PFIC_EnableIRQ(TMR1_IRQn);
-
 	bmlist_init(LED_COLS * 4);
 
 	btn_init();
@@ -1066,6 +1055,20 @@ int main()
 #endif
 
 	power_init();
+
+	/* Start the refresh once pins are set up: configuring a pin rewrites its whole
+	 * port's registers, and the refresh changing LED pins on the same port midway
+	 * would be undone, lighting stray LEDs */
+	/* Each full refresh takes 88 interrupts. Upstream ran at 4 kHz (~45 Hz refresh),
+	 * which visibly flickers; 8 kHz gives ~90 Hz. Lighting a column takes up to
+	 * ~85 us running from flash (measured with diag.py), so 16 kHz overruns. */
+	TMR0_TimerInit(FREQ_SYS / LED_REFRESH_IRQ_HZ);
+	TMR0_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
+	PFIC_EnableIRQ(TMR0_IRQn);
+	// One-shot that releases columns early, see release_after()
+	R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR;
+	TMR1_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
+	PFIC_EnableIRQ(TMR1_IRQn);
 	disp_startup();
 	cfg_init();
 	xbm_t spl = {
