@@ -2,22 +2,33 @@
 
 #define LED_PINCOUNT (23)
 
-static uint32_t g_pindrive_strong;
+/*
+ * Charlieplexing and ghost pixels
+ *
+ * To light a column, its pin (the anode) drives high, the pins of its lit
+ * pixels drive low, and every other LED pin floats. A floating pin connects
+ * through an LED to the anode and through another to each low pin, so it only
+ * stays dark while its voltage sits in the middle, below an LED's forward
+ * voltage away from either side. Whatever voltage a floating pin starts a
+ * column at, it moves there through an LED, which flashes: faint ghost
+ * pixels, more visible the shorter each column is lit.
+ *
+ * So between columns, every LED pin is parked as an input with its pull-up and
+ * pull-down both enabled. The pair acts as a divider holding it near
+ * mid-supply, where all its LEDs stay dark however the next column is driven.
+ * The pulls are switched off again while a column is lit, so they never feed
+ * a steady current through an LED.
+ *
+ * The two GPIO banks are written one after the other, so the anode is switched
+ * on last and off first, each with a single register write. Otherwise LEDs
+ * between it and a bank that's not yet updated light briefly.
+ */
 
-typedef enum {
-	FLOATING,
-	LOW,
-	HIGH,
-} tristate_t;
+#define REG32(bank, offset) (*(volatile uint32_t *)((bank)->base + (offset)))
 
 typedef struct pinbank {
 	volatile uint8_t *base;
-
 	uint32_t bankpins_mask;
-
-	uint32_t out_val;
-	uint32_t dir_val;
-	uint32_t drv_val;
 } pinbank_t;
 
 typedef struct pindesc {
@@ -30,61 +41,36 @@ static struct pinbanks {
 	pinbank_t B;
 } g_PinBanks;
 
+static const pindesc_t *g_lit_col; // column pin currently switched on, if any
 
-static void gpio_pin_set(const pindesc_t *desc, tristate_t state)
+volatile uint8_t led_park_mode = LED_PARK_MID;
+volatile uint8_t led_strong_thres = 5;
+
+/* Park this bank's LED pins: inputs with pull-up and pull-down (PD_DRV is a
+ * pull-down enable on inputs) holding them near mid-supply. */
+static void bank_park(pinbank_t *bank)
 {
-	switch(state) {
-	case FLOATING:
-		desc->bank->dir_val &= ~desc->pin_mask;
-		break;
-	case HIGH:
-		desc->bank->dir_val |= desc->pin_mask;
-		desc->bank->out_val |= desc->pin_mask;
-		break;
-	default:
-		desc->bank->dir_val |= desc->pin_mask;
-		desc->bank->out_val &= ~desc->pin_mask;
-	}
+	uint32_t m = bank->bankpins_mask;
+	uint32_t pu = (led_park_mode == LED_PARK_MID) ? m : 0;
+	uint32_t pd = (led_park_mode != LED_PARK_FLOAT) ? m : 0;
+
+	REG32(bank, GPIO_PU) = (REG32(bank, GPIO_PU) & ~m) | pu;
+	REG32(bank, GPIO_PD_DRV) = (REG32(bank, GPIO_PD_DRV) & ~m) | pd;
+	REG32(bank, GPIO_DIR) &= ~m;
 }
 
-static void gpio_bank_tristate(pinbank_t *bank)
+/* Drive this bank's LED pins: those in dir as outputs at their level in out
+ * (PD_DRV selecting 20 mA drive where strong), the rest floating with their
+ * pulls off, still at the level they were parked at. */
+static void bank_drive(pinbank_t *bank, uint32_t out, uint32_t dir, uint32_t strong)
 {
-	volatile uint32_t *out = (volatile uint32_t *)(bank->base + GPIO_OUT);
-	volatile uint32_t *drv = (volatile uint32_t *)(bank->base + GPIO_PD_DRV);
-	volatile uint32_t *dir = (volatile uint32_t *)(bank->base + GPIO_DIR);
-	uint32_t bankpins_mask;
+	uint32_t m = bank->bankpins_mask;
 
-	// Get state for pins we do NOT control
-	bankpins_mask = bank->bankpins_mask;
-	bank->out_val =
-		(bank->out_val & bankpins_mask) | (*out & ~bankpins_mask);
-	bank->dir_val =
-		(bank->dir_val & bankpins_mask) | (*dir & ~bankpins_mask);
-	bank->drv_val =
-		(g_pindrive_strong & bank->dir_val & bankpins_mask) | (*drv & ~bankpins_mask);
-
-	// ... and tristate pins, we DO control
-	*dir = (bank->dir_val & ~bankpins_mask);
+	REG32(bank, GPIO_OUT) = (REG32(bank, GPIO_OUT) & ~m) | out;
+	REG32(bank, GPIO_PU) &= ~m;
+	REG32(bank, GPIO_PD_DRV) = (REG32(bank, GPIO_PD_DRV) & ~m) | (dir & strong);
+	REG32(bank, GPIO_DIR) = (REG32(bank, GPIO_DIR) & ~m) | dir;
 }
-
-static void gpio_bank_apply(pinbank_t *bank)
-{
-	volatile uint32_t *out = (volatile uint32_t *)(bank->base + GPIO_OUT);
-	volatile uint32_t *drv = (volatile uint32_t *)(bank->base + GPIO_PD_DRV);
-	volatile uint32_t *dir = (volatile uint32_t *)(bank->base + GPIO_DIR);
-
-	*out = bank->out_val;
-	*drv = bank->drv_val;
-	*dir = bank->dir_val;
-}
-
-#define GPIO_APPLY_ALL() do { \
-	gpio_bank_tristate(&g_PinBanks.A); \
-	gpio_bank_tristate(&g_PinBanks.B); \
-	gpio_bank_apply(&g_PinBanks.A); \
-	gpio_bank_apply(&g_PinBanks.B); \
-} while (0)
-
 
 #define PINDESC(bank_, pinnr_) { \
 	&g_PinBanks.bank_ , \
@@ -119,8 +105,8 @@ static const pindesc_t led_pins[LED_PINCOUNT] = {
 	PINDESC(B, 4),  // Q
 	PINDESC(B, 2),  // R
 	PINDESC(B, 1),  // S
-#ifdef HARDWARE_REV3
-	PINDESC(B, 6), // T
+#if defined(HARDWARE_REV3) || defined(HARDWARE_B1133C)
+	PINDESC(B, 6), // T (PB23 is the reset pin on B1133C)
 #else
 	PINDESC(B, 23), // T
 #endif
@@ -138,66 +124,52 @@ void led_init()
 	for (i = 0; i < LED_PINCOUNT; i++) {
 		led_pins[i].bank->bankpins_mask |= led_pins[i].pin_mask;
 	}
+	bank_park(&g_PinBanks.A);
+	bank_park(&g_PinBanks.B);
 }
 
 void leds_releaseall() {
-	for (int i=0; i<LED_PINCOUNT; i++)
-		gpio_pin_set(led_pins + i, FLOATING);
-	g_pindrive_strong = 0x00000000;
-	GPIO_APPLY_ALL();
-}
-
-//applies the calculated output and direction states to both banks
-static inline void led_apply_bank_states(uint32_t out_A, uint32_t dir_A, uint32_t out_B, uint32_t dir_B)
-{
-	gpio_bank_tristate(&g_PinBanks.A);
-	gpio_bank_tristate(&g_PinBanks.B);
-
-	g_PinBanks.A.out_val = (g_PinBanks.A.out_val & ~g_PinBanks.A.bankpins_mask) | out_A;
-	g_PinBanks.A.dir_val = (g_PinBanks.A.dir_val & ~g_PinBanks.A.bankpins_mask) | dir_A;
-	g_PinBanks.A.drv_val = (g_PinBanks.A.drv_val & ~g_PinBanks.A.bankpins_mask) | (g_pindrive_strong & dir_A);
-
-	g_PinBanks.B.out_val = (g_PinBanks.B.out_val & ~g_PinBanks.B.bankpins_mask) | out_B;
-	g_PinBanks.B.dir_val = (g_PinBanks.B.dir_val & ~g_PinBanks.B.bankpins_mask) | dir_B;
-	g_PinBanks.B.drv_val = (g_PinBanks.B.drv_val & ~g_PinBanks.B.bankpins_mask) | (g_pindrive_strong & dir_B);
-
-	gpio_bank_apply(&g_PinBanks.A);
-	gpio_bank_apply(&g_PinBanks.B);
+	if (g_lit_col) {
+		REG32(g_lit_col->bank, GPIO_DIR) &= ~g_lit_col->pin_mask;
+		g_lit_col = NULL;
+	}
+	bank_park(&g_PinBanks.A);
+	bank_park(&g_PinBanks.B);
 }
 
 static void led_write2dcol_raw(int dcol, uint32_t val)
 {
-	int on_count;
-	uint32_t out_A = 0, dir_A = 0;
-	uint32_t out_B = 0, dir_B = 0;
+	const pindesc_t *col = &led_pins[dcol];
+	uint32_t dir_A = 0, dir_B = 0;
+	int on_count = 0;
 
-	if (led_pins[dcol].bank == &g_PinBanks.A) {
-		dir_A |= led_pins[dcol].pin_mask;
-		out_A |= led_pins[dcol].pin_mask;
-	} else {
-		dir_B |= led_pins[dcol].pin_mask;
-		out_B |= led_pins[dcol].pin_mask;
-	}
+	if (g_lit_col) // no release since the last column (full brightness)
+		leds_releaseall();
 
-	on_count = 0;
 	for (int i=0; i<LED_PINCOUNT; i++) {
 		if (i == dcol) continue;
 		if (val & 0x01) {
 			on_count++;
-			if (led_pins[i].bank == &g_PinBanks.A) {
+			if (led_pins[i].bank == &g_PinBanks.A)
 				dir_A |= led_pins[i].pin_mask;
-			} else {
+			else
 				dir_B |= led_pins[i].pin_mask;
-			}
 		}
 		val >>= 1;
 	}
 
-	g_pindrive_strong = 0x00000000;
-	if (on_count > 5)
-		g_pindrive_strong = 0xFFFFFFFF;
+	uint32_t strong = (on_count > led_strong_thres) ? 0xFFFFFFFF : 0;
 
-	led_apply_bank_states(out_A, dir_A, out_B, dir_B);
+	// Lit pixels' pins low; the column pin set high but still floating
+	uint32_t out_A = (col->bank == &g_PinBanks.A) ? col->pin_mask : 0;
+	uint32_t out_B = (col->bank == &g_PinBanks.B) ? col->pin_mask : 0;
+	bank_drive(&g_PinBanks.A, out_A, dir_A, strong);
+	bank_drive(&g_PinBanks.B, out_B, dir_B, strong);
+
+	// Switch the column on
+	REG32(col->bank, GPIO_PD_DRV) |= strong & col->pin_mask;
+	REG32(col->bank, GPIO_DIR) |= col->pin_mask;
+	g_lit_col = col;
 }
 
 static uint32_t combine_cols(uint16_t col1_val, uint16_t col2_val)
@@ -230,7 +202,7 @@ void led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val)
 
 void led_write2row_raw(int row, int which_half, uint32_t val)
 {
-	int on_count;
+	int on_count = 0;
 	uint32_t out_A = 0, dir_A = 0;
 	uint32_t out_B = 0, dir_B = 0;
 
@@ -242,7 +214,6 @@ void led_write2row_raw(int row, int which_half, uint32_t val)
 		dir_B |= led_pins[row].pin_mask;
 	}
 
-	on_count = 0;
 	for (int i=0; i<LED_PINCOUNT; i++) {
 		if (i == row) continue;
 		if (val & 0x01) {
@@ -258,9 +229,9 @@ void led_write2row_raw(int row, int which_half, uint32_t val)
 		val >>= 1;
 	}
 
-	g_pindrive_strong = 0x00000000;
-	if (on_count > 5)
-		g_pindrive_strong = 0xFFFFFFFF;
+	uint32_t strong = (on_count > 5) ? 0xFFFFFFFF : 0;
 
-	led_apply_bank_states(out_A, dir_A, out_B, dir_B);
+	leds_releaseall();
+	bank_drive(&g_PinBanks.A, out_A, dir_A, strong);
+	bank_drive(&g_PinBanks.B, out_B, dir_B, strong);
 }

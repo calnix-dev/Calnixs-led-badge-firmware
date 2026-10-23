@@ -6,6 +6,10 @@
 
 void poweroff()
 {
+	// Stop the LED refresh first: it would re-enable the pull resistors it
+	// parks LED pins with (see leddrv.c), costing ~1 mA while off
+	PFIC_DisableIRQ(TMR0_IRQn);
+
 	// Stop wasting energy
 	GPIOA_ModeCfg(GPIO_Pin_All, GPIO_ModeIN_Floating);
 	GPIOB_ModeCfg(GPIO_Pin_All, GPIO_ModeIN_Floating);

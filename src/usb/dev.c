@@ -44,13 +44,14 @@ static uint16_t vendor_info[] = {
 };
 
 static uint16_t product_info[] = {
-	32 | /* bLength */
+	42 | /* bLength */
 	0x03 << 8, /* bDescriptorType */
 
 	/* bString */
 	'L', 'E', 'D', ' ',
 	'B', 'a', 'd', 'g', 'e', ' ',
-	'M', 'a', 'g', 'i', 'c'
+	'M', 'a', 'g', 'i', 'c', ' ',
+	'T', 'a', 'l', 'l' /* host apps look for this to enable tall images */
 };
 
 static uint16_t serial_number[] = {

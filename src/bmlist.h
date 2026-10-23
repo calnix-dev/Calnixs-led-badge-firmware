@@ -6,10 +6,12 @@
 
 typedef struct bm_st {
 	uint16_t   *buf;
-	uint16_t    width;
+	uint16_t    width;     // of one band
+	uint8_t     bands;     // 11-row bands stacked vertically; 0 or 1 for normal bitmaps
 	uint8_t     modes;
 	int         is_flash;
 	int         is_marquee;
+	int         is_inverted;
 	// TODO: feat: Brightness for each bm
 	int         brightness;
 	// TODO: feat: Timeout for each bm to switch to next bm

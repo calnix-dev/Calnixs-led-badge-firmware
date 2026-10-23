@@ -18,9 +18,14 @@ typedef struct {
 
 	uint8_t pad6[6];
 	uint8_t timestamp[6];
-	uint8_t pad4[4];
+	uint8_t ext_magic[2]; // "TL" when the extension fields (invert, bands) are valid
+	uint8_t invert;       // bitmask: show message n inverted, lighting the empty space too
+	uint8_t pad1;
 
-	uint8_t separator[16];
+	/* Tall images: message n is bands[n] 11-row bands stacked top to bottom, stored
+	 * one after another as if side by side. 0 or 1 means a normal 11-row bitmap. */
+	uint8_t bands[8];
+	uint8_t separator[8];
 
 	uint8_t *bitmapdata;
 }  __attribute__((packed)) data_legacy_t;

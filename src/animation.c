@@ -7,6 +7,7 @@
 
 #define ANI_ANIMATION_STEPS     (5) // steps
 #define ANI_FIXED_STEPS         (LED_COLS) // steps
+#define ANI_FRAME_COLS          (48) // columns between animation frames
 
 #define MAX(x, y) (((x) > (y)) ? (x) : (y))
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
@@ -14,6 +15,13 @@
 
 // Shift left on positive and right on negative n
 #define SIGNED_SHIFT(reg, n) ((n) >= 0) ? (reg) >> (n) : (reg) << abs(n)
+
+/* Number of 44-column pages. Bitmaps arrive padded to a multiple of 8 columns, so a
+ * last page holding fewer than 8 columns is only padding and doesn't count. */
+static int page_count(bm_t *bm)
+{
+	return MAX(1, (bm->width + LED_COLS - 8) / LED_COLS);
+}
 
 int mod(int a, int b)
 {
@@ -174,7 +182,7 @@ int ani_scroll_right(bm_t *bm, uint16_t *fb)
  * Returns 0 if content fills the full width (no centering needed). */
 static int get_x_offset(bm_t *bm, int frame)
 {
-	int frames = ALIGN(bm->width, LED_COLS) / LED_COLS;
+	int frames = page_count(bm);
 	if (frames > 1)
 		return 0;
 
@@ -209,7 +217,7 @@ void ani_shift_y(bm_t *bm, uint16_t *fb, int y, int frame)
 void ani_scroll_y(bm_t *bm, uint16_t *fb)
 {
 	int frame_steps = LED_ROWS * 3; // in-still-out
-	int frames = ALIGN(bm->width, LED_COLS) / LED_COLS;
+	int frames = page_count(bm);
 	int total_steps = frame_steps * frames;
 	int frame = mod(bm->anim_step, total_steps)/frame_steps;
 
@@ -224,12 +232,55 @@ void ani_scroll_y(bm_t *bm, uint16_t *fb)
 	}
 }
 
+/* Rows y0 .. y0+LED_ROWS-1 of column x of a tall bitmap, blank outside the image. */
+static uint16_t tall_column(bm_t *bm, int x, int y0)
+{
+	int height = bm->bands * LED_ROWS;
+	uint16_t col = 0;
+	for (int r = 0; r < LED_ROWS; r++) {
+		int y = y0 + r;
+		if (y < 0 || y >= height)
+			continue;
+		col |= ((bm->buf[(y / LED_ROWS) * bm->width + x] >> (y % LED_ROWS)) & 1) << r;
+	}
+	return col;
+}
+
+/* Tall images scroll their whole height through the display: in from the bottom
+ * and out the top when going up, the reverse when going down. Narrow images are
+ * centered and wide ones show their left 44 columns. */
+static int ani_scroll_tall(bm_t *bm, uint16_t *fb, int up)
+{
+	int height = bm->bands * LED_ROWS;
+	int total_steps = height + LED_ROWS;
+	int step = mod(bm->anim_step, total_steps);
+	int y0 = up ? step - LED_ROWS : height - step;
+
+	int content_width = 0;
+	for (int b = 0; b < bm->bands; b++)
+		for (int x = content_width; x < bm->width; x++)
+			if (bm->buf[b * bm->width + x])
+				content_width = x + 1;
+	int x_offset = (content_width < LED_COLS) ? (LED_COLS - content_width) / 2 : 0;
+
+	for (int j = 0; j < LED_COLS; j++) {
+		int x = j - x_offset;
+		fb[j] = (x >= 0 && x < bm->width) ? tall_column(bm, x, y0) : 0;
+	}
+
+	bm->anim_step++;
+	return mod(bm->anim_step, total_steps);
+}
+
 int ani_scroll_up(bm_t *bm, uint16_t *fb)
 {
+	if (bm->bands > 1)
+		return ani_scroll_tall(bm, fb, 1);
+
 	ani_scroll_y(bm, fb);
 
 	int frame_steps = LED_ROWS * 3; // in-still-out
-	int frames = ALIGN(bm->width, LED_COLS) / LED_COLS;
+	int frames = page_count(bm);
 	int total_steps = frame_steps * frames;
 	bm->anim_step++;
 
@@ -238,10 +289,13 @@ int ani_scroll_up(bm_t *bm, uint16_t *fb)
 
 int ani_scroll_down(bm_t *bm, uint16_t *fb)
 {
+	if (bm->bands > 1)
+		return ani_scroll_tall(bm, fb, 0);
+
 	ani_scroll_y(bm, fb);
 
 	int frame_steps = LED_ROWS * 3; // in-still-out
-	int frames = ALIGN(bm->width, LED_COLS) / LED_COLS;
+	int frames = page_count(bm);
 	int total_steps = frame_steps * frames;
 	bm->anim_step--;
 
@@ -301,7 +355,7 @@ static void laser_out(bm_t *bm, uint16_t *fb, int step, int frame, int x_offset)
 int ani_laser(bm_t *bm, uint16_t *fb)
 {
 	int frame_steps = LED_COLS * 3; // in-still-out
-	int frames = ALIGN(bm->width, LED_COLS) / LED_COLS;
+	int frames = page_count(bm);
 	int total_steps = frame_steps * frames;
 	int frame = mod(bm->anim_step, total_steps) / frame_steps;
 	int x_offset = get_x_offset(bm, frame);
@@ -379,7 +433,7 @@ static void snowflake_out(bm_t *bm, uint16_t *fb, int step, int frame, int x_off
 int ani_snowflake(bm_t *bm, uint16_t *fb)
 {
 	int frame_steps = LED_ROWS * 6; // in-still-out, each costs 2xLED_ROWS step
-	int frames = ALIGN(bm->width, LED_COLS) / LED_COLS;
+	int frames = page_count(bm);
 	int total_steps = frame_steps * frames;
 	int frame = mod(bm->anim_step, total_steps) / frame_steps;
 	int x_offset = get_x_offset(bm, frame);
@@ -397,16 +451,22 @@ int ani_snowflake(bm_t *bm, uint16_t *fb)
 	return mod(bm->anim_step, total_steps);
 }
 
+/* Like the stock firmware, animation frames are 48 columns apart (44 visible). */
 int ani_animation(bm_t *bm, uint16_t *fb)
 {
 	int frame_steps = ANI_ANIMATION_STEPS;
-	int frames = ALIGN(bm->width, LED_COLS) / LED_COLS;
+	int frames = MAX(1, (bm->width + ANI_FRAME_COLS - 1) / ANI_FRAME_COLS);
 	int total_steps = frame_steps * frames;
 	int frame = mod(bm->anim_step, total_steps)/frame_steps;
 
 	bm->anim_step++;
 
-	still(bm, fb, frame);
+	if (frames == 1) {
+		still(bm, fb, 0);
+	} else {
+		for (int j = 0, i = frame * ANI_FRAME_COLS; j < LED_COLS; j++, i++)
+			fb[j] = (i < bm->width) ? bm->buf[i] : 0;
+	}
 
 	return mod(bm->anim_step, total_steps);
 }
@@ -414,7 +474,7 @@ int ani_animation(bm_t *bm, uint16_t *fb)
 int ani_fixed(bm_t *bm, uint16_t *fb)
 {
 	int frame_steps = ANI_FIXED_STEPS;
-	int frames = ALIGN(bm->width, LED_COLS) / LED_COLS;
+	int frames = page_count(bm);
 	int total_steps = frame_steps * frames;
 	int frame = mod(bm->anim_step, total_steps)/frame_steps;
 
@@ -472,7 +532,7 @@ int ani_picture(bm_t *bm, uint16_t *fb)
 {
 	int last_steps = LED_COLS / 2;
 	int frame_steps = LED_COLS;
-	int frames = ALIGN(bm->width, LED_COLS) / LED_COLS + 1;
+	int frames = page_count(bm) + 1;
 	int total_steps = frame_steps * frames - last_steps;
 	int frame = mod(bm->anim_step, frame_steps*frames)/frame_steps;
 	bm->anim_step++;
@@ -511,5 +571,5 @@ void ani_marque(bm_t *bm, uint16_t *fb, int step)
 void ani_flash(bm_t *bm, uint16_t *fb, int step)
 {
 	if (!(step % 2))
-		fb_fill(fb, 0);
+		fb_fill(fb, bm->is_inverted ? (1 << LED_ROWS) - 1 : 0); // dark once inverted
 }

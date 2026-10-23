@@ -174,6 +174,9 @@ int legacy_usb_rx(uint8_t *buf, uint16_t len)
 	if ((rx_len > LEGACY_HEADER_SIZE) && rx_len >= data_len) {
 		data_flatSave(data, data_len);
 		free(data);
+		data = NULL;
+		rx_len = 0;
+		data_len = 0;
 		handle_after_rx();
 	}
 	return 0;

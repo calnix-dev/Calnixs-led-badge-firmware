@@ -59,6 +59,7 @@ static const char *menu_labels[] = {
 #define MENU_IDX_SECURITY  4
 #define MENU_IDX_OFF       5
 
+#define LED_REFRESH_IRQ_HZ    (8000)
 #define ANI_BASE_SPEED_T      (200000) // uS
 #define ANI_MARQUE_SPEED_T    (100000) // uS
 #define ANI_FLASH_SPEED_T     (500000) // uS
@@ -75,6 +76,7 @@ static const char *menu_labels[] = {
 #define CLOCK_TICK          (1 << 5)
 #define STOPWATCH_TICK  	(1 << 6)
 #define BLE_OFF_DONE 		(1 << 7)
+#define DIAG_REPLY          (1 << 8)
 
 typedef enum {
     SW_STOPPED,
@@ -87,6 +89,22 @@ static uint32_t sw_centiseconds = 0;
 static tmosTaskID common_taskid = INVALID_TASK_ID ;
 
 volatile uint16_t fb[LED_COLS] = {0};
+/* Set while showing an inverted message: the refresh interrupt flips every pixel,
+ * so whatever an animation leaves blank shows lit. */
+volatile uint16_t fb_invert;
+/* Set while redrawing a whole screen in fb. The refresh interrupt shows a snapshot
+ * of fb taken at the start of each refresh and skips taking a new one while this
+ * is set, so half-drawn screens never appear. */
+volatile int fb_busy;
+
+/* Refresh interrupt timing, in system clock cycles since the timer period
+ * started; [0] for slots that light a column, [1] for the rest. Read and reset
+ * over USB with diag.py. */
+static volatile struct {
+	uint32_t count, overruns;
+	uint32_t entry_max[2], exit_max[2];
+} isr_stats;
+static uint8_t diag_reply[64];
 volatile int mode, is_play_sequentially = 1;
 static int clock_active = 0;
 
@@ -175,6 +193,7 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		};
 
 		bm_t *bm = bmlist_current();
+		fb_invert = bm->is_inverted ? (1 << LED_ROWS) - 1 : 0;
 		if (animations[LEGACY_GET_ANIMATION(bm->modes)])
 			if (animations[LEGACY_GET_ANIMATION(bm->modes)](bm, fb) == 0
 				&& is_play_sequentially) {
@@ -245,6 +264,11 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		return events ^ STOPWATCH_TICK;
 	}
 
+	if (events & DIAG_REPLY) {
+		hiddev_fill_IN(diag_reply, sizeof(diag_reply));
+		return events ^ DIAG_REPLY;
+	}
+
 	if (events & BLE_OFF_DONE) {
 		ble_disable_advertise();
 		return_to_menu();
@@ -288,6 +312,7 @@ static void start_ble_animation()
 	tmos_stop_task(common_taskid, ANI_MARQUE);
 	tmos_stop_task(common_taskid, ANI_FLASH);
 	memset(fb, 0, sizeof(fb));
+	fb_invert = 0;
 
 	tmos_start_reload_task(common_taskid, BLE_NEXT_STEP, 500000 / 625);
 }
@@ -316,6 +341,7 @@ static void stop_all_animation()
 	tmos_stop_task(common_taskid, ANI_FLASH);
 	tmos_stop_task(common_taskid, BLE_NEXT_STEP);
 	memset(fb, 0, sizeof(fb));
+	fb_invert = 0;
 }
 
 int streaming_enabled;
@@ -414,6 +440,7 @@ static void disp_auth_code(uint16_t code)
 
 static void disp_clock()
 {
+	fb_busy = 1;
     uint16_t year, month, day, hour, minute, second;
     RTC_GetTime(&year, &month, &day, &hour, &minute, &second);
     memset(fb, 0, sizeof(fb));
@@ -427,10 +454,12 @@ static void disp_clock()
     buf[5] = '\0';
 
     fb_puts(buf, 5, 2, 2);
+	fb_busy = 0;
 }
 
 static void disp_menu()
 {
+	fb_busy = 1;
     memset(fb, 0, sizeof(fb));
 
     int page = menu_cursor / 2;
@@ -450,6 +479,7 @@ static void disp_menu()
         fb_puts_small((char *)menu_labels[item1],
                       strlen(menu_labels[item1]), 4, 6);
     }
+	fb_busy = 0;
 }
 
 static void menu_up(){
@@ -515,6 +545,7 @@ static void menu_select(){
 
 static void disp_stopwatch()
 {
+	fb_busy = 1;
     uint32_t cs = sw_centiseconds;
     uint32_t minutes = cs / 6000;
     uint32_t seconds = (cs % 6000) / 100;
@@ -532,6 +563,7 @@ static void disp_stopwatch()
 
     memset(fb, 0, sizeof(fb));
     fb_puts(buf, 7, 2, 2);  
+	fb_busy = 0;
 }
 
 static void sw_startstop()
@@ -563,6 +595,7 @@ static int clock_submenu_sel = 0;
 
 static void disp_clock_submenu()
 {
+	fb_busy = 1;
     memset(fb, 0, sizeof(fb));
     if (clock_submenu_sel == 0)
         fb_putchar_small('>', 0, 0);
@@ -571,6 +604,7 @@ static void disp_clock_submenu()
 
     fb_puts_small("TIME", 4, 4, 0);
     fb_puts_small("STOPWATCH", 9, 4, 6);
+	fb_busy = 0;
 }
 
 static void clock_submenu_nav()
@@ -605,6 +639,7 @@ static int security_submenu_sel = 0;  // 0 = ENABLE, 1 = DISABLE
 
 static void disp_security_submenu()
 {
+	fb_busy = 1;
     memset(fb, 0, sizeof(fb));
     if (security_submenu_sel == 0)
         fb_putchar_small('>', 0, 0);
@@ -613,6 +648,7 @@ static void disp_security_submenu()
 
     fb_puts_small("ENABLE", 6, 4, 0);
     fb_puts_small("DISABLE", 7, 4, 6);
+	fb_busy = 0;
 }
 
 static void security_submenu_nav()
@@ -684,6 +720,7 @@ static int games_submenu_sel = 0;
 
 static void disp_games_submenu(void)
 {
+	fb_busy = 1;
     memset(fb, 0, sizeof(fb));
     static const char *labels[] = { "SNAKE", "FLAPPY", "PONG" };
 
@@ -700,6 +737,7 @@ static void disp_games_submenu(void)
             fb_putchar_small('>', 0, 6);
         fb_puts_small((char *)labels[item1], strlen(labels[item1]), 4, 6);
     }
+	fb_busy = 0;
 }
 
 static void games_submenu_nav(void)
@@ -766,10 +804,18 @@ void return_to_menu()
     disp_menu();
 }
 
+/* Show the charging screen for a few seconds at most, or until a key is pressed,
+ * so the badge stays usable while plugged in. */
+#define CHARGING_SCREEN_TICKS (6) // x 500 ms
 static void disp_charging()
 {
 	int blink = 0;
-	while (1) {
+	for (int t = 0; ; t++) {
+		if (t >= CHARGING_SCREEN_TICKS || isPressed(KEY1) || isPressed(KEY2)) {
+			while (isPressed(KEY1) || isPressed(KEY2))
+				DelayMs(10);
+			return;
+		}
 		btn_tick();
 		int percent = batt_raw2percent(batt_raw());
 
@@ -833,9 +879,50 @@ void handle_after_rx()
     }
 }
 
+/* Diagnostics over USB HID (see diag.py): "DIAG" then a command byte.
+ *   'R'                   report refresh settings and timing stats, reset stats
+ *   'S' key value(u32 LE) set a refresh setting, then report:
+ *        1 interrupt rate (Hz), 2 park mode, 3 strong-drive threshold, 4 brightness
+ * Packets end in 0xA6 0xD1 so image data can't be mistaken for one. The report
+ * goes back as a 64-byte input report: "DIAG", 'r', then u32 LE values. */
+static void diag_command(uint8_t *buf, uint16_t len)
+{
+	if (buf[4] == 'S' && len >= 10) {
+		uint32_t v = buf[6] | buf[7] << 8 | buf[8] << 16 | (uint32_t)buf[9] << 24;
+		switch (buf[5]) {
+		case 1:
+			if (v >= 1000 && v <= 100000)
+				R32_TMR0_CNT_END = FREQ_SYS / v;
+			break;
+		case 2: led_park_mode = v; break;
+		case 3: led_strong_thres = v; break;
+		case 4: badge_cfg.led_brightness = v & 3; break;
+		}
+	}
+
+	uint32_t vals[] = {
+		FREQ_SYS / R32_TMR0_CNT_END, led_park_mode, led_strong_thres,
+		badge_cfg.led_brightness, R32_TMR0_CNT_END,
+		isr_stats.count, isr_stats.overruns,
+		isr_stats.entry_max[0], isr_stats.exit_max[0],
+		isr_stats.entry_max[1], isr_stats.exit_max[1],
+	};
+	memset(diag_reply, 0, sizeof(diag_reply));
+	memcpy(diag_reply, "DIAGr", 5);
+	memcpy(diag_reply + 8, vals, sizeof(vals)); // RISC-V is little-endian
+	memset((void *)&isr_stats, 0, sizeof(isr_stats));
+	/* Not sent from here: this runs inside the USB OUT handler, which then
+	 * resets the endpoint and would discard it. */
+	tmos_set_event(common_taskid, DIAG_REPLY);
+}
+
 /* The USB layer expects a void callback, legacy_usb_rx() returns a status */
 static void usb_rx(uint8_t *buf, uint16_t len)
 {
+	if (len == 64 && !memcmp(buf, "DIAG", 4) && buf[62] == 0xA6 && buf[63] == 0xD1) {
+		diag_command(buf, len);
+		return;
+	}
 	legacy_usb_rx(buf, len);
 }
 
@@ -851,7 +938,10 @@ int main()
 	usb_start();
 
 	led_init();
-	TMR0_TimerInit((FREQ_SYS / 2000) / 2);
+	/* Each full refresh takes 88 interrupts. Upstream ran at 4 kHz (~45 Hz refresh),
+	 * which visibly flickers; 8 kHz gives ~90 Hz. Lighting a column takes up to
+	 * ~85 us running from flash (measured with diag.py), so 16 kHz overruns. */
+	TMR0_TimerInit(FREQ_SYS / LED_REFRESH_IRQ_HZ);
 	TMR0_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
 	PFIC_EnableIRQ(TMR0_IRQn);
 
@@ -904,20 +994,41 @@ __INTERRUPT
 __HIGH_CODE
 void TMR0_IRQHandler(void)
 {
-	static int i;
+	static int i, lit;
+	static uint16_t shown[LED_COLS];
 	int state;
 
 	if (TMR0_GetITFlag(TMR0_3_IT_CYC_END)) {
+		uint32_t t_entry = R32_TMR0_COUNT;
 		i++;
 		state = i&3;
 
 		if (state == 0) {
 			if ((i >> 1) >= LED_COLS)
 				i = 0;
-			led_write2dcol(i >> 2, fb[i >> 1], fb[(i >> 1) + 1]);
+			if (i == 0 && !fb_busy) {
+				for (int k = 0; k < LED_COLS; k++)
+					shown[k] = fb[k] ^ fb_invert;
+			}
+			led_write2dcol(i >> 2, shown[i >> 1], shown[(i >> 1) + 1]);
+			lit = 1;
 		}
-		else if (state > (badge_cfg.led_brightness&3))
+		/* Release once per column; repeating it in the remaining slots only
+		 * wastes interrupt time, which shows as flicker at high refresh rates. */
+		else if (lit && state > (badge_cfg.led_brightness&3)) {
 			leds_releaseall();
+			lit = 0;
+		}
+
+		uint32_t t_exit = R32_TMR0_COUNT;
+		int k = (state != 0);
+		isr_stats.count++;
+		if (t_exit < t_entry)
+			isr_stats.overruns++; // ran past the end of its period
+		if (t_entry > isr_stats.entry_max[k])
+			isr_stats.entry_max[k] = t_entry;
+		if (t_exit > isr_stats.exit_max[k])
+			isr_stats.exit_max[k] = t_exit;
 
 		TMR0_ClearITFlag(TMR0_3_IT_CYC_END);
 	}

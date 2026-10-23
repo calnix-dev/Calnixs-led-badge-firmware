@@ -92,6 +92,14 @@ bm_t *flash2newbm(uint32_t n)
 	data_legacy_t header;
 	data_get_header(&header);
 
+	if (!memcmp(header.ext_magic, "TL", 2)) {
+		bm->is_inverted = (header.invert & (1 << n)) != 0;
+		if (header.bands[n] > 1 && bm->width % header.bands[n] == 0) {
+			bm->bands = header.bands[n];
+			bm->width /= bm->bands;
+		}
+	}
+
 	bm->is_flash = (header.flash & (1 << n)) != 0;
 	bm->is_marquee = (header.marquee & (1 << n)) != 0;
 	bm->modes = header.modes[n];
