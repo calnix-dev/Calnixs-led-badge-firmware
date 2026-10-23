@@ -16,6 +16,15 @@
 
 badge_cfg_t badge_cfg;
 
+static void cfg_default_splash(void)
+{
+	int splash_size = ALIGN_1BYTE(splash.w) * splash.h;
+	memcpy(badge_cfg.splash_bm_bits, splash.bits, splash_size);
+	badge_cfg.splash_bm_w = splash.w;
+	badge_cfg.splash_bm_h = splash.h;
+	badge_cfg.splash_bm_fh = splash.fh;
+}
+
 /* In case of first time firmware upgrading */
 void cfg_fallback(void)
 {
@@ -29,11 +38,7 @@ void cfg_fallback(void)
 
 	badge_cfg.splash_speedT = 30; // ms
 
-	int splash_size = ALIGN_1BYTE(splash.w) * splash.h;
-	memcpy(badge_cfg.splash_bm_bits, splash.bits, splash_size);
-	badge_cfg.splash_bm_w = splash.w;
-	badge_cfg.splash_bm_h = splash.h;
-	badge_cfg.splash_bm_fh = splash.fh;
+	cfg_default_splash();
 
 	badge_cfg.reset_rx = FALSE;
 	badge_cfg.ble_security = 0;  // insecure by default
@@ -83,6 +88,8 @@ void cfg_init()
 		PRINT("configuration falling back: %02x\n", r);
 	} else {
 		memcpy(&badge_cfg, &cfg, CFG_SIZE);
+		// Always our splash, even over one saved with an older firmware
+		cfg_default_splash();
 		PRINT("configuration read from flash successfully\n");
 	}
 }

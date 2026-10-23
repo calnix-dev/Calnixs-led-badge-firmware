@@ -816,35 +816,54 @@ void return_to_menu()
     disp_menu();
 }
 
-/* Show the charging screen for a few seconds at most, or until a key is pressed,
- * so the badge stays usable while plugged in. */
-#define CHARGING_SCREEN_TICKS (6) // x 500 ms
+/* Show the charging screen while its text scrolls through once, or until a key
+ * is pressed, so the badge stays usable while plugged in. */
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.0.0"
+#define CHARGING_TEXT_COL   (15) // right of the battery icon
+#define CHARGING_COL_MS     (20) // scroll speed, per column
+#define CHARGING_BLINK_MS   (500)
+
+/* Draw text in columns col to the right edge, starting pos columns before it
+ * enters from the right */
+static void fb_scroll_text(const char *s, int len, int col, int row, int pos)
+{
+	int width = LED_COLS - col;
+	for (int j = 0; j < width; j++) {
+		int tx = j + pos - width; // column within the text
+		uint16_t bits = 0;
+		if (tx >= 0 && tx < len * 6)
+			bits = font5x7[s[tx / 6] - ' '][tx % 6];
+		fb[col + j] = (fb[col + j] & ~(0x7f << row)) | (bits << row);
+	}
+}
+
 static void disp_charging()
 {
-	int blink = 0;
-	for (int t = 0; ; t++) {
-		if (t >= CHARGING_SCREEN_TICKS || isPressed(KEY1) || isPressed(KEY2)) {
-			while (isPressed(KEY1) || isPressed(KEY2))
-				DelayMs(10);
-			return;
-		}
-		btn_tick();
-		int percent = batt_raw2percent(batt_raw());
-
-		if (charging_status()) {
-			disp_bat_stt(blink ? percent : 0, 2, 2);
-			if (ani_xbm_next_frame(&fabm_xbm, fb, 16, 0) == 0) {
-				fb_puts(VERSION_ABBR, sizeof(VERSION_ABBR), 16, 2);
-				fb_putchar(' ', 40, 2);
-			}
-			blink = !blink;
-			DelayMs(500);
-		} else {
-			disp_bat_stt(percent, 7, 2);
-			DelayMs(500);
-			return;
-		}
+	if (!charging_status()) {
+		disp_bat_stt(batt_raw2percent(batt_raw()), 7, 2);
+		DelayMs(500);
+		return;
 	}
+
+	const int len = sizeof(CHARGING_TEXT) - 1;
+	const int steps = (LED_COLS - CHARGING_TEXT_COL) + len * 6;
+	int percent = 0, blink = 0;
+	for (int t = 0; t < steps; t++) {
+		if (isPressed(KEY1) || isPressed(KEY2))
+			break;
+		fb_busy = 1;
+		if (t % (CHARGING_BLINK_MS / CHARGING_COL_MS) == 0) {
+			btn_tick();
+			percent = batt_raw2percent(batt_raw());
+			disp_bat_stt(blink ? percent : 0, 1, 2);
+			blink = !blink;
+		}
+		fb_scroll_text(CHARGING_TEXT, len, CHARGING_TEXT_COL, 2, t);
+		fb_busy = 0;
+		DelayMs(CHARGING_COL_MS);
+	}
+	while (isPressed(KEY1) || isPressed(KEY2))
+		DelayMs(10);
 }
 
 void clean_bmlist()
