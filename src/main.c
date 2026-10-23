@@ -64,6 +64,7 @@ static const char *menu_labels[] = {
 #define ANI_MARQUE_SPEED_T    (100000) // uS
 #define ANI_FLASH_SPEED_T     (500000) // uS
 #define SCAN_BOOTLD_BTN_SPEED_T         (200000) // uS
+#define BOOTLD_HOLD_TICKS     (5000000 / SCAN_BOOTLD_BTN_SPEED_T)
 #define ANI_SPEED_STRATEGY(speed_level) \
 				(ANI_BASE_SPEED_T - ((speed_level) \
 				* ANI_BASE_SPEED_T / 8))
@@ -224,10 +225,12 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 	}
 
 	if (events & SCAN_BOOTLD_BTN) {
+		/* Holding the lower button 5 s enters flash mode. Longer than upstream's
+		 * 2 s: this erases the firmware's start, so a slip means reflashing. */
 		static uint32_t hold;
 		hold = isPressed(KEY2) ? hold + 1 : 0;
-		if (hold > 10) {
-			reset_jump();
+		if (hold >= BOOTLD_HOLD_TICKS) {
+			enter_bootloader();
 		}
 
 		return events ^ SCAN_BOOTLD_BTN;

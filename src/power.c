@@ -3,6 +3,7 @@
 #include "power.h"
 #include "button.h"
 #include "debug.h"
+#include "leddrv.h"
 
 void poweroff()
 {
@@ -24,6 +25,39 @@ void poweroff()
 
 	/* Good bye */
 	LowPower_Shutdown(0);
+}
+
+/* Restart into the ROM bootloader (flash mode) and stay there until new
+ * firmware is written.
+ *
+ * The bootloader only checks the lower button (PB22) after a power-on reset,
+ * which the soldered battery prevents, so holding it through a software or
+ * watchdog reset does nothing. It also stays in flash mode when the first word
+ * of the firmware is blank, after any reset: so erase the first 4 KB block and
+ * reset. This is WCH's own method ("CH573 CH582 用户程序跳转进BOOT").
+ *
+ * This erases the start of the firmware: the badge stays in flash mode (a
+ * ~10 s window, longer once a flasher has talked to it) until it's reflashed.
+ * Runs from RAM, as does the flash library, since the code it would run from
+ * flash is being erased; interrupts are off for the same reason. */
+__HIGH_CODE
+void enter_bootloader(void)
+{
+	asm volatile("csrci mstatus, 0x8"); // interrupts off: handlers call into flash
+	leds_releaseall(); // still intact: block 0 holds only startup and RAM code copies
+
+	while (FLASH_ROM_ERASE(0, EEPROM_BLOCK_SIZE))
+		;
+	FLASH_ROM_SW_RESET();
+
+	R8_SAFE_ACCESS_SIG = SAFE_ACCESS_SIG1;
+	R8_SAFE_ACCESS_SIG = SAFE_ACCESS_SIG2;
+	SAFEOPERATE;
+	R16_INT32K_TUNE = 0xFFFF; // as WCH's example does
+	R8_RST_WDOG_CTRL |= RB_SOFTWARE_RESET;
+	R8_SAFE_ACCESS_SIG = 0;
+	while (1)
+		;
 }
 
 void power_init()

@@ -3,10 +3,7 @@
 
 #define CHARGE_STT_PIN      GPIO_Pin_0 // PA0
 
-static inline void reset_jump()
-{
-	asm volatile("j 0x00");
-}
+void enter_bootloader(void);
 
 void power_init();
 void poweroff();
