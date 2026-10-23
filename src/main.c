@@ -718,7 +718,7 @@ static void disp_brightness_submenu()
 {
 	fb_busy = 1;
 	memset(fb, 0, sizeof(fb));
-	fb_puts_small("BRIGHTNESS", 10, 2, 0);
+	fb_puts_small("BRIGHTNESS", 10, 4, 0); // lined up with the menu text
 
 	const uint16_t full = 0x1f << 6, edge = (1 << 6) | (1 << 10); // rows 6-10
 	int level = badge_cfg.led_brightness & 3;
@@ -887,7 +887,7 @@ void return_to_menu()
 
 /* Show the charging screen while its text scrolls through once, or until a key
  * is pressed, so the badge stays usable while plugged in. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.1.1"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.1.2"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
