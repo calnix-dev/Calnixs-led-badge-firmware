@@ -818,7 +818,7 @@ void return_to_menu()
 
 /* Show the charging screen while its text scrolls through once, or until a key
  * is pressed, so the badge stays usable while plugged in. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.0.0"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.0.1"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
@@ -888,11 +888,13 @@ static void mode_setup_normal()
 	start_normal_animation();
 }
 
+/* Shown after an upload (Bluetooth switches off then too), centered: 3x5 font
+ * characters are 4 columns apart */
 static void disp_ble_off()
 {
     memset(fb, 0, sizeof(fb));
-    fb_puts_small("BLUETOOTH", 9, 4, 0);
-    fb_puts_small("OFF", 3, 4, 6);
+    fb_puts_small("WORD", 4, (LED_COLS - 4 * 4 + 1) / 2, 0);
+    fb_puts_small("HOMIE", 5, (LED_COLS - 5 * 4 + 1) / 2, 6);
 }
 
 void handle_after_rx()
