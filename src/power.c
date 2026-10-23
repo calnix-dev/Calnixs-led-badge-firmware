@@ -7,6 +7,13 @@
 
 void poweroff()
 {
+	/* Wait for the keys to be let go: the 2-key badge selects OFF by holding
+	 * the upper key, which also wakes it, so letting go (bouncing) would wake
+	 * it straight away */
+	while (isPressed(KEY1) || isPressed(KEY2))
+		DelayMs(10);
+	DelayMs(100);
+
 	// Stop the LED refresh first: it would re-enable the pull resistors it
 	// parks LED pins with (see leddrv.c), costing ~1 mA while off
 	PFIC_DisableIRQ(TMR0_IRQn);
@@ -21,6 +28,7 @@ void poweroff()
 	GPIOA_ITModeCfg(KEY1_PIN, GPIO_ITMode_RiseEdge);
 	GPIOA_ModeCfg(CHARGE_STT_PIN, GPIO_ModeIN_PU);
 	GPIOA_ITModeCfg(CHARGE_STT_PIN, GPIO_ITMode_FallEdge);
+	GPIOA_ClearITFlagBit(KEY1_PIN | CHARGE_STT_PIN); // from configuring them
 	PFIC_EnableIRQ(GPIO_A_IRQn);
 	PWR_PeriphWakeUpCfg(ENABLE, RB_SLP_GPIO_WAKE, Long_Delay);
 

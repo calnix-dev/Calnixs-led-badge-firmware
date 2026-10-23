@@ -887,7 +887,7 @@ void return_to_menu()
 
 /* Show the charging screen while its text scrolls through once, or until a key
  * is pressed, so the badge stays usable while plugged in. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.1.2"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.1.3"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
