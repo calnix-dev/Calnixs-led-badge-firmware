@@ -23,12 +23,12 @@ void poweroff()
 	GPIOA_ModeCfg(GPIO_Pin_All, GPIO_ModeIN_Floating);
 	GPIOB_ModeCfg(GPIO_Pin_All, GPIO_ModeIN_Floating);
 
-	// Configure wake-up
+	/* Wake up on the upper key only. Upstream also woke on the charger's status
+	 * changing, to show charging when plugged in, but on USB that changes by
+	 * itself once the badge is off, waking it straight back up. */
 	GPIOA_ModeCfg(KEY1_PIN, GPIO_ModeIN_PD);
 	GPIOA_ITModeCfg(KEY1_PIN, GPIO_ITMode_RiseEdge);
-	GPIOA_ModeCfg(CHARGE_STT_PIN, GPIO_ModeIN_PU);
-	GPIOA_ITModeCfg(CHARGE_STT_PIN, GPIO_ITMode_FallEdge);
-	GPIOA_ClearITFlagBit(KEY1_PIN | CHARGE_STT_PIN); // from configuring them
+	GPIOA_ClearITFlagBit(KEY1_PIN); // from configuring it
 	PFIC_EnableIRQ(GPIO_A_IRQn);
 	PWR_PeriphWakeUpCfg(ENABLE, RB_SLP_GPIO_WAKE, Long_Delay);
 

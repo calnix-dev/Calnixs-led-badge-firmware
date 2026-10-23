@@ -888,7 +888,7 @@ void return_to_menu()
 /* Startup screen: the battery beside the firmware name scrolling through once,
  * or until a key is pressed. The battery blinks while charging, otherwise it
  * shows the charge level. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.3.1"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.3.2"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
