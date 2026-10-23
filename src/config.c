@@ -7,12 +7,15 @@
 #include "res/foss-asia-2.xbm"
 #include "debug.h"
 #include "util/crc.h"
+#include "data.h"
 
 #include "ISP583.h"
 #include <stdlib.h>
 
 #define CFG_SIZE sizeof(badge_cfg_t)
 #define CFG_DEF_FLASH_OFFS (EEPROM_MAX_SIZE - CFG_SIZE - 1) // Default offset
+_Static_assert(CFG_DEF_FLASH_OFFS >= HIGHSCORE_EEPROM_OFFSET + 4,
+	"config must fit in the settings pages, after the high score");
 
 badge_cfg_t badge_cfg;
 
@@ -57,7 +60,7 @@ int cfg_writeflash(uint16_t flash_offs, badge_cfg_t *cfg)
 		return -1;
 	}
 	cfg_update_crc(&badge_cfg);
-	return EEPROM_WRITE(flash_offs, cfg, CFG_SIZE);
+	return data_tail_write(flash_offs, cfg, CFG_SIZE);
 }
 
 int cfg_readflash(uint16_t flash_offs, badge_cfg_t *cfg)

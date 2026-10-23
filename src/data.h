@@ -1,11 +1,15 @@
 #ifndef __DATA_H__
 #define __DATA_H__
 
-#define HIGHSCORE_EEPROM_OFFSET  0x7FF8
+/* The last two 256-byte pages of data flash hold settings: the high score at
+ * their start, the config (config.c) at their end. Uploads stay below them. */
+#define DATA_TAIL_START          (EEPROM_MAX_SIZE - 2 * EEPROM_PAGE_SIZE)
+#define HIGHSCORE_EEPROM_OFFSET  DATA_TAIL_START
 #define HIGHSCORE_MAGIC          0xA55A
 
 #include <stdint.h>
 
+#include "ISP583.h"
 #include "bmlist.h"
 
 typedef struct {
@@ -75,6 +79,8 @@ void chunk2bm(uint8_t *chunk, uint16_t size, bm_t *bm);
 
 bm_t *chunk2newbm(uint8_t *chunk, uint16_t size);
 bm_t *flash2newbm(uint32_t n);
+
+int data_tail_write(uint16_t offs, const void *buf, uint16_t len);
 
 uint16_t data_read_highscore(void);
 void     data_write_highscore(uint16_t score);

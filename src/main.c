@@ -43,13 +43,14 @@ enum MODES {
 };
 
 static int menu_cursor=0;
-#define MENU_ITEMS_COUNT 6
+#define MENU_ITEMS_COUNT 7
 static const char *menu_labels[] = {
 	"ANIMATION",
 	"BT-PAIRING",
 	"CLOCK MODE",
 	"GAMES",
 	"SECURITY",
+	"BRIGHTNESS",
 	"OFF"
 };
 #define MENU_IDX_ANIMATION 0
@@ -57,7 +58,8 @@ static const char *menu_labels[] = {
 #define MENU_IDX_CLOCK     2
 #define MENU_IDX_GAMES     3
 #define MENU_IDX_SECURITY  4
-#define MENU_IDX_OFF       5
+#define MENU_IDX_BRIGHTNESS 5
+#define MENU_IDX_OFF       6
 
 #define LED_REFRESH_IRQ_HZ    (8000)
 #define ANI_BASE_SPEED_T      (200000) // uS
@@ -122,6 +124,7 @@ static void disp_stopwatch();
 void return_to_menu();
 static void enter_games_submenu(void);
 static void enter_security_submenu();
+static void enter_brightness_submenu();
 static void bt_pairing_bypass();
 
 __HIGH_CODE
@@ -548,6 +551,9 @@ static void menu_select(){
         case MENU_IDX_SECURITY:
             enter_security_submenu();
             break;
+        case MENU_IDX_BRIGHTNESS:
+            enter_brightness_submenu();
+            break;
         case MENU_IDX_OFF:
             mode = POWER_OFF;
             poweroff();
@@ -704,6 +710,69 @@ static void enter_security_submenu()
     disp_security_submenu();
 }
 
+/* Brightness: a block per level, lit up to the current one. Changes show at
+ * once; confirming saves them, cancelling restores the saved level. */
+static uint8_t brightness_saved;
+
+static void disp_brightness_submenu()
+{
+	fb_busy = 1;
+	memset(fb, 0, sizeof(fb));
+	fb_puts_small("BRIGHTNESS", 10, 2, 0);
+
+	const uint16_t full = 0x1f << 6, edge = (1 << 6) | (1 << 10); // rows 6-10
+	int level = badge_cfg.led_brightness & 3;
+	for (int b = 0; b < BRIGHTNESS_LEVELS; b++) {
+		int x = 4 + b * 10; // 8 wide, 2 apart
+		for (int i = 0; i < 8; i++)
+			fb[x + i] = (b <= level || i == 0 || i == 7) ? full : edge;
+	}
+	fb_busy = 0;
+}
+
+static void brightness_up()
+{
+	if ((badge_cfg.led_brightness & 3) < BRIGHTNESS_LEVELS - 1)
+		badge_cfg.led_brightness++;
+	disp_brightness_submenu();
+}
+
+static void brightness_down()
+{
+	if ((badge_cfg.led_brightness & 3) > 0)
+		badge_cfg.led_brightness--;
+	disp_brightness_submenu();
+}
+
+static void brightness_confirm()
+{
+	cfg_writeflash_def(&badge_cfg);
+	return_to_menu();
+}
+
+static void brightness_cancel()
+{
+	badge_cfg.led_brightness = brightness_saved;
+	return_to_menu();
+}
+
+static void enter_brightness_submenu()
+{
+	stop_all_animation();
+	badge_cfg.led_brightness &= 3;
+	brightness_saved = badge_cfg.led_brightness;
+	btn_onOnePress(KEY1, brightness_up);    // upper key: brighter
+	btn_onOnePress(KEY2, brightness_down);  // lower key: dimmer
+#if HW_KEY_COUNT == 4
+	auxbtn_onOnePress(KEY3, brightness_confirm);
+	auxbtn_onOnePress(KEY4, brightness_cancel);
+#else
+	btn_onLongPress(KEY1, brightness_confirm);
+	btn_onLongPress(KEY2, brightness_cancel);
+#endif
+	disp_brightness_submenu();
+}
+
 static void enter_clock_submenu()
 {
     clock_active = 0;
@@ -818,7 +887,7 @@ void return_to_menu()
 
 /* Show the charging screen while its text scrolls through once, or until a key
  * is pressed, so the badge stays usable while plugged in. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.0.1"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.1.0"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)

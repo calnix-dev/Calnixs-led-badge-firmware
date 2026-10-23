@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "ISP583.h"
 
@@ -125,6 +126,28 @@ void data_write_highscore(uint16_t score)
     uint16_t buf[2];
     buf[0] = HIGHSCORE_MAGIC;
     buf[1] = score;
-    EEPROM_ERASE(HIGHSCORE_EEPROM_OFFSET, sizeof(buf));
-    EEPROM_WRITE(HIGHSCORE_EEPROM_OFFSET, buf, sizeof(buf));
+    data_tail_write(HIGHSCORE_EEPROM_OFFSET, buf, sizeof(buf));
+}
+
+/* Write into the settings pages at the end of data flash. Flash must be erased
+ * before it's written again, a whole page at least, so read both pages, change
+ * them and write them back: the rest of the settings survive. */
+int data_tail_write(uint16_t offs, const void *buf, uint16_t len)
+{
+	const uint16_t size = EEPROM_MAX_SIZE - DATA_TAIL_START;
+	if (offs < DATA_TAIL_START || offs + len > EEPROM_MAX_SIZE)
+		return -1;
+
+	uint8_t *tail = malloc(size); // heap, not the stack: flash calls need plenty of it
+	if (!tail)
+		return -1;
+	int r = EEPROM_READ(DATA_TAIL_START, tail, size);
+	if (!r) {
+		memcpy(tail + (offs - DATA_TAIL_START), buf, len);
+		r = EEPROM_ERASE(DATA_TAIL_START, size);
+	}
+	if (!r)
+		r = EEPROM_WRITE(DATA_TAIL_START, tail, size);
+	free(tail);
+	return r;
 }
