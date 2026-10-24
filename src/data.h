@@ -6,6 +6,7 @@
 #define DATA_TAIL_START          (EEPROM_MAX_SIZE - 2 * EEPROM_PAGE_SIZE)
 #define HIGHSCORE_EEPROM_OFFSET  DATA_TAIL_START
 #define HIGHSCORE_MAGIC          0xA55A
+#define DATA_MAX_UPLOAD          DATA_TAIL_START // header included
 
 #include <stdint.h>
 
@@ -69,16 +70,15 @@ static inline uint16_t bswap16(uint16_t i) {
 }
 uint32_t bigendian16_sum(uint16_t *s, int len);
 
-uint32_t data_flatSave(uint8_t *data, uint32_t len);
-uint16_t data_flash2newmem(uint8_t **chunk, uint32_t n);
-
 void data_get_header(data_legacy_t *buf);
 
-void chunk2buffer(uint8_t *chunk, uint16_t size, uint16_t *buf);
-void chunk2bm(uint8_t *chunk, uint16_t size, bm_t *bm);
-
-bm_t *chunk2newbm(uint8_t *chunk, uint16_t size);
+void data_cache_clear(void);
+uint16_t bm_col(bm_t *bm, int x);
 bm_t *flash2newbm(uint32_t n);
+
+void data_upload_start(void);
+int data_upload_feed(const uint8_t *buf, uint16_t n);
+data_legacy_t *data_upload_header(void);
 
 int data_tail_write(uint16_t offs, const void *buf, uint16_t len);
 

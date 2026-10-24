@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+void handle_before_rx();
 void handle_after_rx();
 int legacy_ble_rx(uint8_t *val, uint16_t len);
 int legacy_usb_rx(uint8_t *buf, uint16_t len);

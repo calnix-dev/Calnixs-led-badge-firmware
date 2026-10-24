@@ -5,12 +5,14 @@
 #include <stdlib.h>
 
 typedef struct bm_st {
-	uint16_t   *buf;
+	uint16_t   *buf;      // NULL for bitmaps read from flash, see bm_col()
+	uint16_t    flash_offs;
 	uint16_t    width;     // of one band
 	uint8_t     bands;     // 11-row bands stacked vertically; 0 or 1 for normal bitmaps
 	uint8_t     modes;
 	uint8_t     border_style; // see data_legacy_t
 	uint8_t     border_size;
+	uint16_t    content_width; // tall images: up to the last lit column
 	int         is_flash;
 	int         is_marquee;
 	int         is_inverted;

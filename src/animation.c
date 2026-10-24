@@ -164,7 +164,7 @@ int ani_scroll_x(bm_t *bm, uint16_t *fb, int dir)
 			fb[i] = 0;
 			continue;
 		}
-		fb[i] = (i + x) >= 0 ? bm->buf[i + x] : 0;
+		fb[i] = (i + x) >= 0 ? bm_col(bm, i + x) : 0;
 	}
 	return mod(bm->anim_step, total_steps); // How many steps left until restart again
 }
@@ -191,7 +191,7 @@ static int get_x_offset(bm_t *bm, int frame)
 	int content_width = 0;
 	for (int k = 0; k < LED_COLS; k++) {
 		if (frame_start + k >= bm->width) break;
-		if (bm->buf[frame_start + k] != 0)
+		if (bm_col(bm, frame_start + k) != 0)
 			content_width = k + 1;
 	}
 	return (content_width < LED_COLS) ? (LED_COLS - content_width) / 2 : 0;
@@ -209,7 +209,7 @@ void ani_shift_y(bm_t *bm, uint16_t *fb, int y, int frame)
 	int i = 0;
 	int size = MIN(LED_COLS - x_offset, bm->width - frame_start);
 	for (; i < size; j++, i++) {
-		fb[j] = SIGNED_SHIFT(bm->buf[frame_start + i], y);
+		fb[j] = SIGNED_SHIFT(bm_col(bm, frame_start + i), y);
 	}
 	for (; j < LED_COLS; j++)
 		fb[j] = 0;
@@ -242,7 +242,7 @@ static uint16_t tall_column(bm_t *bm, int x, int y0)
 		int y = y0 + r;
 		if (y < 0 || y >= height)
 			continue;
-		col |= ((bm->buf[(y / LED_ROWS) * bm->width + x] >> (y % LED_ROWS)) & 1) << r;
+		col |= ((bm_col(bm, (y / LED_ROWS) * bm->width + x) >> (y % LED_ROWS)) & 1) << r;
 	}
 	return col;
 }
@@ -257,11 +257,7 @@ static int ani_scroll_tall(bm_t *bm, uint16_t *fb, int up)
 	int step = mod(bm->anim_step, total_steps);
 	int y0 = up ? step - LED_ROWS : height - step;
 
-	int content_width = 0;
-	for (int b = 0; b < bm->bands; b++)
-		for (int x = content_width; x < bm->width; x++)
-			if (bm->buf[b * bm->width + x])
-				content_width = x + 1;
+	int content_width = bm->content_width;
 	int x_offset = (content_width < LED_COLS) ? (LED_COLS - content_width) / 2 : 0;
 
 	for (int j = 0; j < LED_COLS; j++) {
@@ -315,7 +311,7 @@ static void still(bm_t *bm, uint16_t *fb, int frame)
 	int i = frame_start;
 	for (; j < LED_COLS; j++, i++) {
 		if (i >= bm->width) break;
-		fb[j] = bm->buf[i];
+		fb[j] = bm_col(bm, i);
 	}
 	for (; j < LED_COLS; j++)
 		fb[j] = 0;
@@ -331,9 +327,9 @@ static void laser_in(bm_t *bm, uint16_t *fb, int step, int frame, int x_offset)
 	for (; i < x_offset; i++)
 		fb[i] = 0;
 	for (; i < x_offset + c; i++)
-		fb[i] = (frame_start + i - x_offset < bm->width) ? bm->buf[frame_start + i - x_offset] : 0;
+		fb[i] = (frame_start + i - x_offset < bm->width) ? bm_col(bm, frame_start + i - x_offset) : 0;
 	for (; i < x_offset + MIN(content_cols, bm->width - frame_start); i++)
-		fb[i] = (frame_start + c < bm->width) ? bm->buf[frame_start + c] : 0;
+		fb[i] = (frame_start + c < bm->width) ? bm_col(bm, frame_start + c) : 0;
 	for (; i < LED_COLS; i++)
 		fb[i] = 0;
 }
@@ -348,7 +344,7 @@ static void laser_out(bm_t *bm, uint16_t *fb, int step, int frame, int x_offset)
 	for (; i < x_offset + c; i++)
 		fb[i] = 0;
 	for (; i < x_offset + MIN(content_cols, bm->width - frame_start); i++)
-		fb[i] = (frame_start + i - x_offset < bm->width) ? bm->buf[frame_start + i - x_offset] : 0;
+		fb[i] = (frame_start + i - x_offset < bm->width) ? bm_col(bm, frame_start + i - x_offset) : 0;
 	for (; i < LED_COLS; i++)
 		fb[i] = 0;
 }
@@ -403,9 +399,9 @@ static void snowflake_in(bm_t *bm, uint16_t *fb, int step, int frame, int x_offs
 	int size = MIN(LED_COLS - x_offset, bm->width - frame_start);
 	for (int k = 0; k < size; k++, i++) {
 		if (y < 0)
-			fb[i] = SIGNED_SHIFT(b16dialate(bm->buf[frame_start + k], 0, LED_ROWS), LED_ROWS - y);
+			fb[i] = SIGNED_SHIFT(b16dialate(bm_col(bm, frame_start + k), 0, LED_ROWS), LED_ROWS - y);
 		else
-			fb[i] = SIGNED_SHIFT(b16dialate(bm->buf[frame_start + k], 0, LED_ROWS - y), (LED_ROWS - y));
+			fb[i] = SIGNED_SHIFT(b16dialate(bm_col(bm, frame_start + k), 0, LED_ROWS - y), (LED_ROWS - y));
 	}
 	for (; i < LED_COLS; i++)
 		fb[i] = 0;
@@ -423,9 +419,9 @@ static void snowflake_out(bm_t *bm, uint16_t *fb, int step, int frame, int x_off
 	int size = MIN(LED_COLS - x_offset, bm->width - frame_start);
 	for (int k = 0; k < size; k++, i++) {
 		if (y <= 0)
-			fb[i] = SIGNED_SHIFT(b16dialate(bm->buf[frame_start + k], 0, LED_ROWS), y);
+			fb[i] = SIGNED_SHIFT(b16dialate(bm_col(bm, frame_start + k), 0, LED_ROWS), y);
 		else
-			fb[i] = b16dialate(bm->buf[frame_start + k], y, LED_ROWS);
+			fb[i] = b16dialate(bm_col(bm, frame_start + k), y, LED_ROWS);
 	}
 	for (; i < LED_COLS; i++)
 		fb[i] = 0;
@@ -466,7 +462,7 @@ int ani_animation(bm_t *bm, uint16_t *fb)
 		still(bm, fb, 0);
 	} else {
 		for (int j = 0, i = frame * ANI_FRAME_COLS; j < LED_COLS; j++, i++)
-			fb[j] = (i < bm->width) ? bm->buf[i] : 0;
+			fb[j] = (i < bm->width) ? bm_col(bm, i) : 0;
 	}
 
 	return mod(bm->anim_step, total_steps);
@@ -499,9 +495,9 @@ static void picture(bm_t *bm, uint16_t *fb, int step, int frame)
 	int i = 0;
 	for (; i <= range; i++) {
 		fb[hc + i - 1] = (hc + i - 1 + frame >= bm->width) ?
-				0 : bm->buf[hc + i - 1 + frame];
+				0 : bm_col(bm, hc + i - 1 + frame);
 		fb[hc - i] = (hc - i + frame >= bm->width) ?
-				0 : bm->buf[hc - i + frame];
+				0 : bm_col(bm, hc - i + frame);
 	}
 
 	if (i >= hc)

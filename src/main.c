@@ -152,6 +152,7 @@ void play_splash(xbm_t *xbm, int col, int row, int spT)
 
 void load_bmlist()
 {
+	data_cache_clear(); // flash may have changed
 	data_legacy_t header;
 	data_get_header(&header);
 	if (memcmp(header.header, "wang", 5))
@@ -888,7 +889,7 @@ void return_to_menu()
 /* Startup screen: the battery beside the firmware name scrolling through once,
  * or until a key is pressed. The battery blinks while charging, otherwise it
  * shows the charge level. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.3.3"
+#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.4.0"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
@@ -961,6 +962,19 @@ static void disp_ble_off()
     memset(fb, 0, sizeof(fb));
     fb_puts_small("WORD", 4, (LED_COLS - 4 * 4 + 1) / 2, 0);
     fb_puts_small("HOMIE", 5, (LED_COLS - 5 * 4 + 1) / 2, 6);
+}
+
+/* An upload overwrites the messages in flash, which are drawn from there: stop
+ * drawing them until it's done. Called from the USB interrupt too.
+ * Blank the display as well: writing flash holds up the refresh interrupt for
+ * milliseconds at a time, leaving one column lit, which flashes brightly. */
+void handle_before_rx()
+{
+	tmos_stop_task(common_taskid, ANI_NEXT_STEP);
+	tmos_stop_task(common_taskid, ANI_MARQUE);
+	tmos_stop_task(common_taskid, ANI_FLASH);
+	memset(fb, 0, sizeof(fb));
+	fb_invert = 0;
 }
 
 void handle_after_rx()
