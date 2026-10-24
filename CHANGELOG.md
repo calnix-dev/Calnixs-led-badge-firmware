@@ -1,6 +1,18 @@
 # Changelog
 
-Nick's badge firmware, for the B1133C badge. Versions follow [semantic versioning](https://semver.org).
+Nick's badge firmware, for the B1144C badge. Versions follow [semantic versioning](https://semver.org).
+
+## v1.4.0
+- Uploads of up to 32,256 bytes, four times the stock 8 KB: about 450 animation frames.
+  Messages are now drawn straight from data flash, not copied into RAM, which only had
+  room for about 2 KB per message, so bigger GIFs crashed. Uploads are written to flash
+  as they arrive.
+- An upload cut short leaves no messages, instead of broken ones.
+- The display goes blank during an upload.
+- Tall images up to 2,805 pixels (255 bands), with Nick's Badge app.
+- The splash is FOSSASIA's logo again, as in their firmware.
+- The board is the B1144C, as printed on it: the build flag is now `HARDWARE_B1144C=1`.
+- Fixes a memory leak each time the messages were reloaded.
 
 ## v1.3.3
 - Fixes the badge freezing on startup after waking it with the upper key. The startup
@@ -48,7 +60,7 @@ Nick's badge firmware, for the B1133C badge. Versions follow [semantic versionin
 - Builds when the version is just a tag.
 
 ## v1.0.0
-First release. Starting from FOSSASIA's firmware for the B1133C board:
+First release. Starting from FOSSASIA's firmware for the B1144C board:
 - Hold the lower key for 5 seconds to enter flash mode, by erasing the firmware's first
   block. Before, the badge's case had to be opened.
 - PIPR / PIXE splash, and a scrolling firmware name on the charging screen.

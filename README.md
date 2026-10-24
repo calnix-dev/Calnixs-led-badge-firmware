@@ -1,19 +1,21 @@
 # Nick's badge firmware
 
-Custom firmware for the **B1133C** LED name badge (WCH CH582M, 44×11 LEDs, USB-C, two
+Custom firmware for the **B1144C** LED name badge (WCH CH582M, 44×11 LEDs, USB-C, two
 keys, soldered battery), built on [FOSSASIA's badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware).
 It pairs with the [Nick's Badge app](https://github.com/Nixntric/nicks-badge-app), and
 still works with FOSSASIA's Badge Magic app over Bluetooth and USB.
 
-> **Only for the B1133C board.** Read FOSSASIA's warning below first: the original
+> **Only for the B1144C board.** Read FOSSASIA's warning below first: the original
 > factory firmware can't be backed up, so flashing the wrong badge can't be undone.
 
 ## What it adds
 
 - **Flash mode without opening the badge:** hold the lower key for 5 seconds. The screen
   goes dark and the badge waits in the chip's bootloader for new firmware.
-- **Startup screen** showing the battery, "NICK'S BADGE FIRMWARE" and the version, then a
-  PIPR / PIXE splash in the FOSSASIA logo style.
+- **Startup screen** showing the battery, "NICK'S BADGE FIRMWARE" and the version, then the
+  FOSSASIA splash.
+- **Big uploads:** up to 32 KB, four times the stock 8 KB, so about 450 GIF frames or
+  tall images up to 2,805 pixels. Messages play straight from flash.
 - **Brightness** in the badge menu, with four levels, saved across restarts.
 - **Tall images** that scroll their full height, and **inverted messages** that light the
   whole display around an image.
@@ -39,7 +41,7 @@ Download the `.bin` from [Releases](../../releases), or build it (below). You ne
    - **Stock or older firmware:** plug it in while holding the lower key. With the
      battery soldered on, the badge never powers off, so you have to force a power-on
      reset: hold the lower key and briefly short capacitor C3 (see [CH582.md](CH582.md)).
-2. Run `wchisp flash nicks-badge-firmware-v1.3.3-b1133c.bin`. Or, much easier, use the
+2. Run `wchisp flash nicks-badge-firmware-v1.4.0-b1144c.bin`. Or, much easier, use the
    app's **Update Firmware** button, which waits for the badge and flashes it for you.
 
 The bootloader waits about 10 seconds for a flasher, so start the flasher first.
@@ -49,7 +51,7 @@ The bootloader waits about 10 seconds for a flasher, so start the flasher first.
 With the [xPack RISC-V GCC](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases)
 toolchain:
 
-    make BUILD_DIR=build KEY_COUNT=2 HARDWARE_B1133C=1 PREFIX=/path/to/xpack/bin/riscv-none-elf-
+    make BUILD_DIR=build KEY_COUNT=2 HARDWARE_B1144C=1 PREFIX=/path/to/xpack/bin/riscv-none-elf-
 
 The image is `build/badgemagic-ch582.bin`. The version comes from `git describe`, so build
 from a tag for a clean version string.
