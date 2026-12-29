@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 /**
  * TODO: needs constraints checking as some of the config fields may have
  * invalid values which will make the badge broke.
@@ -37,7 +38,7 @@ void cfg_fallback(void)
 	// memcpy(badge_cfg.ble_devname, "LSLED\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 20);
 
 	badge_cfg.led_brightness = 0;
-	badge_cfg.led_scan_freq = 2000;
+	badge_cfg.key1_wiring = 0; // not known yet
 
 	badge_cfg.splash_speedT = 30; // ms
 

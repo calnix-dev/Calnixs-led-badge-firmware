@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #include <stdint.h>
 #include <memory.h>
 
@@ -53,7 +54,7 @@ static USB_ENDP_DESCR write_ep_desc = {
 	.bEndpointAddress = EP_NUM, /* IN endpoint */
 	.bmAttributes = 0x03, /* exchange data over Interrupt */
 	.wMaxPacketSize = MAX_PACKET_SIZE, /* bytes */
-	.bInterval = 8 /* polling interval */
+	.bInterval = 1 /* polling interval: big uploads take a while */
 };
 
 static const uint8_t report_desc[] = {

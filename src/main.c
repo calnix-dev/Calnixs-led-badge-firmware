@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #include "CH58x_common.h"
 #include "CH58x_sys.h"
 #include "CH58xBLE_LIB.h"
@@ -78,7 +79,7 @@ static const char *menu_labels[] = {
 #define BLE_NEXT_STEP       (1 << 4)
 #define CLOCK_TICK          (1 << 5)
 #define STOPWATCH_TICK  	(1 << 6)
-#define BLE_OFF_DONE 		(1 << 7)
+#define UPLOAD_DONE 		(1 << 7)
 #define DIAG_REPLY          (1 << 8)
 
 typedef enum {
@@ -99,6 +100,29 @@ volatile uint16_t fb_invert;
  * of fb taken at the start of each refresh and skips taking a new one while this
  * is set, so half-drawn screens never appear. */
 volatile int fb_busy;
+
+/* Shades: a picture made of up to four planes, like fb but each lit for a different
+ * part of a column's time (shade_weight, in thousandths). The planes a pixel is in
+ * add up to its brightness: 15 levels with weights doubling from plane to plane.
+ * All planes are shown in every refresh, so shades don't flicker. New pictures go
+ * into the buffer that's not shown, as the pins to drive: working those out takes
+ * too long for the refresh interrupt. */
+#define SHADE_PLANES (4)
+typedef led_phase_t shade_pic_t[LED_COLS / 2][SHADE_PLANES];
+static shade_pic_t shade_pic[2];
+/* Refresh rate, strong-drive threshold and brightness evening for shades, chosen by
+ * eye: the least blotches and flicker. Bluetooth works better at the normal rate. */
+#define SHADE_REFRESH_IRQ_HZ (12000)
+static volatile uint32_t refresh_period = FREQ_SYS / LED_REFRESH_IRQ_HZ;
+static volatile uint32_t shade_period = FREQ_SYS / SHADE_REFRESH_IRQ_HZ;
+static volatile uint8_t shade_strong_thres = 0, shade_comp = 100;
+static volatile uint8_t shade_on, shade_front;
+/* Refresh interrupts to keep the display dark for, while an upload comes in. Writing
+ * flash holds up the refresh for milliseconds, and the messages are half erased. */
+#define RX_DARK_TICKS (24000) // 2 to 3 s, from the last packet
+static volatile uint16_t rx_dark;
+static volatile uint8_t shade_usb; // the PC is sending pictures: animations must not
+static volatile uint16_t shade_weight[SHADE_PLANES] = {67, 133, 267, 533};
 
 /* Refresh interrupt timing, in system clock cycles since the timer period
  * started; [0] for slots that light a column, [1] for the rest. Read and reset
@@ -126,6 +150,7 @@ static void enter_games_submenu(void);
 static void enter_security_submenu();
 static void enter_brightness_submenu();
 static void bt_pairing_bypass();
+static int play_messages(void);
 
 __HIGH_CODE
 static void bm_transition()
@@ -143,13 +168,6 @@ static void bm_transition()
 		return;
 	}
 }
-void play_splash(xbm_t *xbm, int col, int row, int spT)
-{
-	while (ani_xbm_scrollup_pad(xbm, 11, 11, 11, fb, 0, 0) != 0) {
-		DelayMs(spT);
-	}
-}
-
 void load_bmlist()
 {
 	data_cache_clear(); // flash may have changed
@@ -171,6 +189,84 @@ void load_bmlist()
 	bmlist_drop(curr_bm);
 }
 
+/* Time per frame of animations with shades, for speeds 1 to 10, in clock cycles: 2 to
+ * 60 frames a second. Tasks are timed by the internal 32 kHz oscillator, which can be
+ * off by seconds per hour. The system clock comes from the crystal, so two badges
+ * started together stay together. */
+#define SHADE_FPS(fps) (FREQ_SYS / (fps))
+#define TASK_TICK (FREQ_SYS / 1600) // the 625 us tasks are timed in
+static const uint32_t shade_time[] = {
+	SHADE_FPS(2), SHADE_FPS(4), SHADE_FPS(6), SHADE_FPS(8), SHADE_FPS(10),
+	SHADE_FPS(15), SHADE_FPS(20), SHADE_FPS(30), SHADE_FPS(40), SHADE_FPS(60),
+};
+#define SHADE_SPEEDS (sizeof(shade_time) / sizeof(shade_time[0]))
+
+/* Frames shown and the longest time drawing one took, in 1/32768 s, for diag.py */
+static uint16_t shade_frames, shade_draw_max;
+
+/* Let the core's counter run freely with the system clock. Nothing else uses it. */
+static void shade_clock_init(void)
+{
+	SysTick->CTLR = 0;
+	SysTick->CNT = 0;
+	SysTick->CTLR = SysTick_CTLR_STCLK | SysTick_CTLR_STE; // no interrupt, counts up
+}
+
+/* Ticks until the frame after this one. Counted from when this one was due, not from
+ * now: otherwise the time drawing takes adds up. */
+static uint32_t shade_wait(bm_t *bm)
+{
+	static uint32_t due;
+	unsigned speed = LEGACY_GET_SPEED(bm->modes);
+	int32_t time = shade_time[speed < SHADE_SPEEDS ? speed : SHADE_SPEEDS - 1];
+	uint32_t now = SysTick->CNT; // the low half, only differences matter
+	int32_t wait = due + time - now;
+
+	if (wait > time || wait < -time) { // just started, or far behind
+		due = now;
+		wait = time;
+	}
+	due += time;
+	return wait < TASK_TICK ? 1 : wait / TASK_TICK;
+}
+
+/* Show the next frame of an animation with shades. Returns 0 after the last one. */
+static int ani_shaded(bm_t *bm)
+{
+	/* Stored shades to levels, 0 to 15: evenly spaced to the eye */
+	static const uint8_t level[1 << SHADE_BITS] = {0, 1, 2, 3, 5, 8, 11, 15};
+	int frames = bm->width / SHADE_FRAME_COLS;
+	int start = bm->anim_step % frames * SHADE_FRAME_COLS;
+
+	bm->anim_step = (bm->anim_step + 1) % frames;
+	if (shade_usb)
+		return bm->anim_step;
+
+	uint16_t planes[SHADE_PLANES][2]; // of a double column
+	for (int x = 0; x < LED_COLS; x++) {
+		uint16_t bits[SHADE_BITS], out[SHADE_PLANES] = {0};
+		for (int b = 0; b < SHADE_BITS; b++)
+			bits[b] = bm_col(bm, start + b * 48 + x);
+		for (int y = 0; y < LED_ROWS; y++) {
+			int shade = 0;
+			for (int b = 0; b < SHADE_BITS; b++)
+				shade |= (bits[b] >> y & 1) << b;
+			for (int p = 0; p < SHADE_PLANES; p++)
+				out[p] |= (level[shade] >> p & 1) << y;
+		}
+		for (int p = 0; p < SHADE_PLANES; p++)
+			planes[p][x & 1] = out[p];
+		if (x & 1) {
+			for (int p = 0; p < SHADE_PLANES; p++)
+				led_prepare(x / 2, planes[p][0], planes[p][1],
+					&shade_pic[!shade_front][x / 2][p]);
+		}
+	}
+	shade_front = !shade_front;
+	shade_on = 1;
+	return bm->anim_step;
+}
+
 static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 {
 	static int marque_step, flash_step;
@@ -185,6 +281,10 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 	}
 
 	if(events & ANI_NEXT_STEP) {
+		/* An upload stops this task, but not if it came in during the last step,
+		 * which then set up the next one */
+		if (rx_dark)
+			return events ^ ANI_NEXT_STEP;
 
 		static int (*animations[])(bm_t *bm, uint16_t *fb) = {
 			ani_scroll_left,
@@ -199,6 +299,19 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		};
 
 		bm_t *bm = bmlist_current();
+		if (bm->is_shaded) {
+			uint32_t began = RTC_GetCycle32k();
+			if (ani_shaded(bm) == 0 && is_play_sequentially)
+				bmlist_gonext();
+			uint32_t took = RTC_GetCycle32k() - began;
+			shade_frames++;
+			if (took > shade_draw_max && took < 0x10000)
+				shade_draw_max = took;
+			tmos_start_task(common_taskid, ANI_NEXT_STEP, shade_wait(bm));
+			return events ^ ANI_NEXT_STEP;
+		}
+		if (!shade_usb)
+			shade_on = 0;
 		/* Draw the frame and its overlays as one: the border and blink are drawn
 		 * over it afterwards, and a refresh in between shows them flicker */
 		fb_busy = 1;
@@ -236,12 +349,18 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 	}
 
 	if (events & SCAN_BOOTLD_BTN) {
-		/* Holding the lower button 5 s enters flash mode. Longer than upstream's
-		 * 2 s: this erases the firmware's start, so a slip means reflashing. */
+		/* Holding the key on PB22 for 5 s enters flash mode: the upper one on the
+		 * B1144C_250404 and _260404, else the lower one. No other key will do, see
+		 * enter_bootloader(). Longer than upstream's 2 s, as it's also a normal key. */
 		static uint32_t hold;
-		hold = isPressed(KEY2) ? hold + 1 : 0;
+		hold = pin_held[KEY2] ? hold + 1 : 0;
 		if (hold >= BOOTLD_HOLD_TICKS) {
 			enter_bootloader();
+		}
+
+		if (key1_wiring != KEY1_UNKNOWN && badge_cfg.key1_wiring != key1_wiring && !rx_dark) {
+			badge_cfg.key1_wiring = key1_wiring;
+			cfg_writeflash_def(&badge_cfg);
 		}
 
 		return events ^ SCAN_BOOTLD_BTN;
@@ -285,10 +404,12 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		return events ^ DIAG_REPLY;
 	}
 
-	if (events & BLE_OFF_DONE) {
+	if (events & UPLOAD_DONE) {
 		ble_disable_advertise();
 		return_to_menu();
-		return events ^ BLE_OFF_DONE;
+		play_messages();
+		rx_dark = 0;
+		return events ^ UPLOAD_DONE;
 	}
 
 	return 0;
@@ -352,6 +473,8 @@ static void resume_from_streaming()
 
 static void stop_all_animation()
 {
+	if (!shade_usb)
+		shade_on = 0;
 	tmos_stop_task(common_taskid, ANI_NEXT_STEP);
 	tmos_stop_task(common_taskid, ANI_MARQUE);
 	tmos_stop_task(common_taskid, ANI_FLASH);
@@ -865,6 +988,7 @@ static void enter_games_submenu(void)
 
 void return_to_menu()
 {
+    shade_usb = 0;
     stop_all_animation();
     tmos_stop_task(common_taskid, CLOCK_TICK);
     tmos_stop_task(common_taskid, STOPWATCH_TICK);
@@ -888,8 +1012,8 @@ void return_to_menu()
 
 /* Startup screen: the battery beside the firmware name scrolling through once,
  * or until a key is pressed. The battery blinks while charging, otherwise it
- * shows the charge level. */
-#define CHARGING_TEXT       "NICK'S BADGE FIRMWARE V1.4.0"
+ * shows the charge level. Returns whether the lower key was the one pressed. */
+#define CHARGING_TEXT       "CALNIX'S FIRMWARE VERSION (V.2.2)"
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
@@ -908,17 +1032,19 @@ static void fb_scroll_text(const char *s, int len, int col, int row, int pos)
 	}
 }
 
-static void disp_startup()
+static int disp_startup()
 {
 	const int len = sizeof(CHARGING_TEXT) - 1;
 	const int steps = (LED_COLS - CHARGING_TEXT_COL) + len * 6;
-	int percent = 0, blink = 0;
+	int percent = 0, blink = 0, lower_key = 0;
 	// Not the press that woke the badge: only a new one skips this
 	while (isPressed(KEY1) || isPressed(KEY2))
 		DelayMs(10);
 	for (int t = 0; t < steps; t++) {
-		if (isPressed(KEY1) || isPressed(KEY2))
+		if (isPressed(KEY1) || isPressed(KEY2)) {
+			lower_key = isPressed(KEY2);
 			break;
+		}
 		fb_busy = 1;
 		if (t % (CHARGING_BLINK_MS / CHARGING_COL_MS) == 0) {
 			percent = batt_raw2percent(batt_raw());
@@ -931,6 +1057,7 @@ static void disp_startup()
 	}
 	while (isPressed(KEY1) || isPressed(KEY2))
 		DelayMs(10);
+	return lower_key;
 }
 
 void clean_bmlist()
@@ -955,13 +1082,23 @@ static void mode_setup_normal()
 	start_normal_animation();
 }
 
-/* Shown after an upload (Bluetooth switches off then too), centered: 3x5 font
- * characters are 4 columns apart */
-static void disp_ble_off()
+/* Play the messages in flash, as if ANIMATION was selected in the menu. Returns 0 if
+ * there are none, also after an upload that failed. */
+static int play_messages(void)
 {
-    memset(fb, 0, sizeof(fb));
-    fb_puts_small("WORD", 4, (LED_COLS - 4 * 4 + 1) / 2, 0);
-    fb_puts_small("HOMIE", 5, (LED_COLS - 5 * 4 + 1) / 2, 6);
+	data_cache_clear(); // flash may have changed
+	/* Without a single usable message, loading the list would crash */
+	bm_t *bm = NULL;
+	for (int i = 0; i < 8 && !bm; i++)
+		bm = flash2newbm(i);
+	if (!bm)
+		return 0;
+	bm_free(bm);
+
+	menu_cursor = MENU_IDX_ANIMATION;
+	is_play_sequentially = 1;
+	menu_select();
+	return 1;
 }
 
 /* An upload overwrites the messages in flash, which are drawn from there: stop
@@ -970,11 +1107,20 @@ static void disp_ble_off()
  * milliseconds at a time, leaving one column lit, which flashes brightly. */
 void handle_before_rx()
 {
+	tmos_stop_task(common_taskid, UPLOAD_DONE); // of an upload just before this one
 	tmos_stop_task(common_taskid, ANI_NEXT_STEP);
 	tmos_stop_task(common_taskid, ANI_MARQUE);
 	tmos_stop_task(common_taskid, ANI_FLASH);
 	memset(fb, 0, sizeof(fb));
 	fb_invert = 0;
+	shade_on = shade_usb = 0;
+}
+
+/* For each packet of an upload, before it's written */
+void handle_rx()
+{
+	rx_dark = RX_DARK_TICKS;
+	leds_releaseall(); // now: the refresh can't while flash is written
 }
 
 void handle_after_rx()
@@ -987,16 +1133,33 @@ void handle_after_rx()
         sw_state = SW_STOPPED;
         clock_active = 0;
         stop_all_animation();
-        disp_ble_off();
-        tmos_start_task(common_taskid, BLE_OFF_DONE, 1500000 / 625);  
+        /* Not right away: this may run in the USB interrupt, and over Bluetooth
+         * the phone still has to hear that the last packet arrived */
+        tmos_start_task(common_taskid, UPLOAD_DONE, 200000 / 625);
     }
+}
+
+/* Let the radio's interrupts (priority 0, the highest) interrupt the display and
+ * button timers. By default all have the same priority, and the display timer goes
+ * first when several wait, so the radio often answers too late. Both display timers
+ * need the same priority: they must not interrupt each other. */
+static int radio_first;
+static void set_radio_first(int on)
+{
+	uint8_t priority = on ? 0x80 : 0; // bit 7: may be interrupted by 0
+	PFIC_SetPriority(TMR0_IRQn, priority);
+	PFIC_SetPriority(TMR1_IRQn, priority);
+	PFIC_SetPriority(TMR3_IRQn, priority);
+	radio_first = on;
 }
 
 /* Diagnostics over USB HID (see diag.py): "DIAG" then a command byte.
  *   'R'                   report refresh settings and timing stats, reset stats
  *   'S' key value(u32 LE) set a refresh setting, then report:
  *        1 interrupt rate (Hz), 2 park mode, 3 strong-drive threshold, 4 brightness,
- *        6 brightness evening (percent, see release_after())
+ *        6 brightness evening (percent, see release_after()),
+ *        7 radio interrupts first (0 or 1, see set_radio_first()),
+ *        8, 9, 10 as 1, 3 and 6, for shades
  * Packets end in 0xA6 0xD1 so image data can't be mistaken for one. The report
  * goes back as a 64-byte input report: "DIAG", 'r', then u32 LE values. */
 static void diag_command(uint8_t *buf, uint16_t len)
@@ -1006,30 +1169,82 @@ static void diag_command(uint8_t *buf, uint16_t len)
 		switch (buf[5]) {
 		case 1:
 			if (v >= 1000 && v <= 100000)
-				R32_TMR0_CNT_END = FREQ_SYS / v;
+				refresh_period = FREQ_SYS / v;
 			break;
 		case 2: led_park_mode = v; break;
 		case 3: led_strong_thres = v; break;
 		case 4: badge_cfg.led_brightness = v & 3; break;
 		case 6: led_comp = v > 100 ? 100 : v; break;
+		case 7: set_radio_first(v != 0); break;
+		case 8:
+			if (v >= 1000 && v <= 20000)
+				shade_period = FREQ_SYS / v;
+			break;
+		case 9: shade_strong_thres = v; break;
+		case 10: shade_comp = v > 100 ? 100 : v; break;
 		}
 	}
 
 	uint32_t vals[] = {
-		FREQ_SYS / R32_TMR0_CNT_END, led_park_mode, led_strong_thres,
-		badge_cfg.led_brightness, R32_TMR0_CNT_END,
+		FREQ_SYS / R32_TMR0_CNT_END,
+		key1_glitches | pin_held[0] << 16 | pin_held[1] << 17 | key1_wiring << 24,
+		led_strong_thres,
+		badge_cfg.led_brightness, shade_frames | (uint32_t)shade_draw_max << 16,
 		isr_stats.count, isr_stats.overruns,
 		isr_stats.entry_max[0], isr_stats.exit_max[0],
 		isr_stats.entry_max[1], isr_stats.exit_max[1],
-		led_comp, isr_stats.early_releases,
+		led_comp, isr_stats.early_releases, radio_first,
 	};
+	_Static_assert(8 + sizeof(vals) <= sizeof(diag_reply), "report too long");
 	memset(diag_reply, 0, sizeof(diag_reply));
 	memcpy(diag_reply, "DIAGr", 5);
 	memcpy(diag_reply + 8, vals, sizeof(vals)); // RISC-V is little-endian
 	memset((void *)&isr_stats, 0, sizeof(isr_stats));
+	shade_frames = shade_draw_max = 0;
 	/* Not sent from here: this runs inside the USB OUT handler, which then
 	 * resets the endpoint and would discard it. */
 	tmos_set_event(common_taskid, DIAG_REPLY);
+}
+
+/* Shaded pictures over USB HID: "SHAD", a command byte, and 0xA6 0xD1 at the end.
+ *   0                             back to normal
+ *   1 plane col count, at 8: data columns of a plane as in fb, u16 LE. Column and
+ *                                 count have to be even. Plane | 0x80
+ *                                 shows the picture after this packet
+ *   2 at 8: weights               thousandths of the time for each plane, u16 LE */
+static void shade_command(uint8_t *buf)
+{
+	int plane = buf[5] & 0x7f, col = buf[6], count = buf[7];
+
+	switch (buf[4]) {
+	case 0:
+		shade_on = shade_usb = 0;
+		break;
+	case 1:
+		if (plane >= SHADE_PLANES || count > 27 || col + count > LED_COLS || ((col | count) & 1))
+			break;
+		shade_usb = 1;
+		for (int k = 0; k < count; k += 2) {
+			uint8_t *c = buf + 8 + 2 * k;
+			led_prepare((col + k) / 2, c[0] | c[1] << 8, c[2] | c[3] << 8,
+				&shade_pic[!shade_front][(col + k) / 2][plane]);
+		}
+		if (buf[5] & 0x80) {
+			shade_front = !shade_front;
+			shade_on = 1;
+		}
+		break;
+	case 2: {
+		uint32_t sum = 0;
+		for (int p = 0; p < SHADE_PLANES; p++)
+			sum += buf[8 + 2 * p] | buf[9 + 2 * p] << 8;
+		if (sum > 1000)
+			break;
+		for (int p = 0; p < SHADE_PLANES; p++)
+			shade_weight[p] = buf[8 + 2 * p] | buf[9 + 2 * p] << 8;
+		break;
+	}
+	}
 }
 
 /* The USB layer expects a void callback, legacy_usb_rx() returns a status */
@@ -1039,12 +1254,17 @@ static void usb_rx(uint8_t *buf, uint16_t len)
 		diag_command(buf, len);
 		return;
 	}
+	if (len == 64 && !memcmp(buf, "SHAD", 4) && buf[62] == 0xA6 && buf[63] == 0xD1) {
+		shade_command(buf);
+		return;
+	}
 	legacy_usb_rx(buf, len);
 }
 
 int main()
 {
 	SetSysClock(CLK_SOURCE_PLL_60MHz);
+	shade_clock_init();
 	
 	debug_init();
 	PRINT("\nDebug console is on UART%d\n", DEBUG);
@@ -1056,6 +1276,9 @@ int main()
 	led_init();
 	bmlist_init(LED_COLS * 4);
 
+	cfg_init();
+	if (badge_cfg.key1_wiring == KEY1_TO_GND || badge_cfg.key1_wiring == KEY1_TO_VCC)
+		key1_wiring = badge_cfg.key1_wiring;
 	btn_init();
 	btn_onOnePress(KEY1, menu_up);
 	btn_onOnePress(KEY2, menu_down);
@@ -1075,6 +1298,7 @@ int main()
 	/* Each full refresh takes 88 interrupts. Upstream ran at 4 kHz (~45 Hz refresh),
 	 * which visibly flickers; 8 kHz gives ~90 Hz. Lighting a column takes up to
 	 * ~85 us running from flash (measured with diag.py), so 16 kHz overruns. */
+	set_radio_first(1);
 	TMR0_TimerInit(FREQ_SYS / LED_REFRESH_IRQ_HZ);
 	TMR0_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
 	PFIC_EnableIRQ(TMR0_IRQn);
@@ -1082,16 +1306,7 @@ int main()
 	R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR;
 	TMR1_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
 	PFIC_EnableIRQ(TMR1_IRQn);
-	disp_startup();
-	cfg_init();
-	xbm_t spl = {
-		.bits = badge_cfg.splash_bm_bits,
-		.w = badge_cfg.splash_bm_w,
-		.h = badge_cfg.splash_bm_h,
-		.fh = badge_cfg.splash_bm_fh,
-	};
-	play_splash(&spl, 0, 0, badge_cfg.splash_speedT);
-
+	int start_in_menu = disp_startup();
 	load_bmlist();
 
 	ble_setup();
@@ -1110,7 +1325,10 @@ int main()
 	 * menu. Running their handlers earlier, before TMOS was set up, froze it. */
 	btn_discard();
 	mode = MENU;
-	disp_menu();
+	/* Play the messages right away, as if ANIMATION was selected. Start in the
+	 * menu if there are none or if the lower key skipped the startup screen. */
+	if (start_in_menu || !play_messages())
+		disp_menu();
 	while (1) {
 		TMOS_SystemProcess();
 	}
@@ -1144,6 +1362,53 @@ static void release_after(int on_count, int slots)
 	R8_TMR1_CTRL_MOD = RB_TMR_COUNT_EN;
 }
 
+/* Shades: the planes of the column lit now, how long each is lit, and how many are
+ * still to come. The longest goes first. */
+static const led_phase_t *phases;
+static uint32_t phase_time[SHADE_PLANES];
+static int phases_left;
+
+/* Light the column's next plane, or release it after the last one */
+__HIGH_CODE
+static void shade_next(void)
+{
+	while (phases_left > 0) {
+		int p = --phases_left;
+		if (!phases[p].count || !phase_time[p])
+			continue;
+		led_show(col_lit - 1, &phases[p], shade_strong_thres);
+		col_armed = col_lit;
+		R32_TMR1_CNT_END = phase_time[p];
+		R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR;
+		R8_TMR1_CTRL_MOD = RB_TMR_COUNT_EN;
+		return;
+	}
+	leds_releaseall();
+	col_lit = 0;
+}
+
+/* Start double column dcol of a shaded picture. As in release_after(), a plane's
+ * time also depends on how many LEDs share the column's current. */
+__HIGH_CODE
+static void shade_column(const led_phase_t *planes, int dcol, int slots)
+{
+	phases = planes;
+	/* The same time however late this interrupt ran, or shades flicker. It may run
+	 * into the dark slots after it. At full brightness there are none, so the last
+	 * part of the time is kept free for that. */
+	uint32_t t = slots * R32_TMR0_CNT_END;
+	uint32_t most = R32_TMR0_CNT_END * 13 / 4;
+	if (t > most)
+		t = most;
+	for (int p = 0; p < SHADE_PLANES; p++) {
+		uint32_t scale = 100 * LED_DCOL_LEDS - shade_comp * (LED_DCOL_LEDS - phases[p].count);
+		phase_time[p] = t * shade_weight[p] / 1000 * scale / (100 * LED_DCOL_LEDS);
+	}
+	phases_left = SHADE_PLANES;
+	col_lit = dcol + 1;
+	shade_next();
+}
+
 __INTERRUPT
 __HIGH_CODE
 void TMR1_IRQHandler(void)
@@ -1151,12 +1416,11 @@ void TMR1_IRQHandler(void)
 	if (!TMR1_GetITFlag(TMR0_3_IT_CYC_END))
 		return; // cleared by TMR0 after it was raised: stale
 	R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR; // one-shot: stop
+	TMR1_ClearITFlag(TMR0_3_IT_CYC_END); // before shade_next() starts it again
 	if (col_lit && col_lit == col_armed) {
-		leds_releaseall();
-		col_lit = 0;
+		shade_next(); // releases the column unless it has more planes
 		isr_stats.early_releases++;
 	}
-	TMR1_ClearITFlag(TMR0_3_IT_CYC_END);
 }
 
 __INTERRUPT
@@ -1165,9 +1429,21 @@ void TMR0_IRQHandler(void)
 {
 	static int i;
 	static uint16_t shown[LED_COLS];
+	static led_phase_t (*shaded)[SHADE_PLANES]; // the shaded picture shown, if any
 	int state;
 
 	if (TMR0_GetITFlag(TMR0_3_IT_CYC_END)) {
+		if (rx_dark) {
+			R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR;
+			phases_left = 0;
+			col_lit = 0;
+			leds_releaseall();
+			i = 2 * LED_COLS - 1; // start over with the first column afterwards
+			if (--rx_dark == 0) // the upload broke off
+				tmos_set_event(common_taskid, UPLOAD_DONE);
+			TMR0_ClearITFlag(TMR0_3_IT_CYC_END);
+			return;
+		}
 		uint32_t t_entry = R32_TMR0_COUNT;
 		i++;
 		state = i&3;
@@ -1175,19 +1451,32 @@ void TMR0_IRQHandler(void)
 		if (state == 0) {
 			if ((i >> 1) >= LED_COLS)
 				i = 0;
+			if (i == 0) {
+				shaded = shade_on ? shade_pic[shade_front] : NULL;
+				/* Not once the timer is past its new end: it would run on */
+				uint32_t period = shaded ? shade_period : refresh_period;
+				if (R32_TMR0_COUNT < period / 2)
+					R32_TMR0_CNT_END = period;
+			}
 			if (i == 0 && !fb_busy) {
 				for (int k = 0; k < LED_COLS; k++)
 					shown[k] = fb[k] ^ fb_invert;
 			}
 			R8_TMR1_CTRL_MOD = RB_TMR_ALL_CLEAR; // stop a one-shot still pending
 			TMR1_ClearITFlag(TMR0_3_IT_CYC_END);
-			int n = led_write2dcol(i >> 2, shown[i >> 1], shown[(i >> 1) + 1]);
-			col_lit = (i >> 2) + 1;
-			release_after(n, (badge_cfg.led_brightness & 3) + 1);
+			int slots = (badge_cfg.led_brightness & 3) + 1;
+			phases_left = 0;
+			if (shaded) {
+				shade_column(shaded[i >> 2], i >> 2, slots);
+			} else {
+				int n = led_write2dcol(i >> 2, shown[i >> 1], shown[(i >> 1) + 1]);
+				col_lit = (i >> 2) + 1;
+				release_after(n, slots);
+			}
 		}
 		/* Release once per column; repeating it in the remaining slots only
 		 * wastes interrupt time, which shows as flicker at high refresh rates. */
-		else if (col_lit && state > (badge_cfg.led_brightness&3)) {
+		else if (col_lit && !shaded && state > (badge_cfg.led_brightness&3)) {
 			leds_releaseall();
 			col_lit = 0;
 		}

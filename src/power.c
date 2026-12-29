@@ -1,9 +1,26 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #include <CH58x_common.h>
 
 #include "power.h"
 #include "button.h"
 #include "debug.h"
 #include "leddrv.h"
+
+/* A key's edge just before the shutdown must not end in the startup code's default
+ * handlers, which hang: the badge would stay dark until a reset */
+__INTERRUPT
+__HIGH_CODE
+void GPIOA_IRQHandler(void)
+{
+	R16_PA_INT_IF = 0xFFFF;
+}
+
+__INTERRUPT
+__HIGH_CODE
+void GPIOB_IRQHandler(void)
+{
+	R16_PB_INT_IF = 0xFFFF;
+}
 
 void poweroff()
 {
@@ -18,6 +35,7 @@ void poweroff()
 	// parks LED pins with (see leddrv.c), costing ~1 mA while off
 	PFIC_DisableIRQ(TMR0_IRQn);
 	PFIC_DisableIRQ(TMR1_IRQn); // releases columns early, see main.c
+	PFIC_DisableIRQ(TMR3_IRQn); // turns the upper key's pull around, see button.c
 
 	// Stop wasting energy
 	GPIOA_ModeCfg(GPIO_Pin_All, GPIO_ModeIN_Floating);
@@ -26,45 +44,50 @@ void poweroff()
 	/* Wake up on the upper key only. Upstream also woke on the charger's status
 	 * changing, to show charging when plugged in, but on USB that changes by
 	 * itself once the badge is off, waking it straight back up. */
-	GPIOA_ModeCfg(KEY1_PIN, GPIO_ModeIN_PD);
-	GPIOA_ITModeCfg(KEY1_PIN, GPIO_ITMode_RiseEdge);
-	GPIOA_ClearITFlagBit(KEY1_PIN); // from configuring it
+	int to_gnd = key1_wiring == KEY1_TO_GND;
+	GPIOA_ModeCfg(KEY1_PIN, to_gnd ? GPIO_ModeIN_PU : GPIO_ModeIN_PD);
+	GPIOA_ITModeCfg(KEY1_PIN, to_gnd ? GPIO_ITMode_FallEdge : GPIO_ITMode_RiseEdge);
+	if (key1_wiring != KEY1_TO_VCC) {
+		/* The upper key is on the other pin, or it's not known yet which one it's
+		 * on. Then both keys wake the badge. */
+		GPIOB_ModeCfg(KEY2_PIN, GPIO_ModeIN_PU);
+		GPIOPinRemap(ENABLE, RB_PIN_INTX); // its interrupt is shared with PB8
+		GPIOB_ITModeCfg(KEY2_PIN, GPIO_ITMode_FallEdge);
+	}
+	DelayMs(5); // for the pulls
+	R16_PA_INT_IF = 0xFFFF; // from configuring them
+	R16_PB_INT_IF = 0xFFFF;
 	PFIC_EnableIRQ(GPIO_A_IRQn);
+	PFIC_EnableIRQ(GPIO_B_IRQn);
 	PWR_PeriphWakeUpCfg(ENABLE, RB_SLP_GPIO_WAKE, Long_Delay);
 
 	/* Good bye */
 	LowPower_Shutdown(0);
 }
 
-/* Restart into the ROM bootloader (flash mode) and stay there until new
- * firmware is written.
+/* Restart into the ROM bootloader (flash mode). Call it while the key on PB22 is held.
  *
- * The bootloader only checks the lower button (PB22) after a power-on reset,
- * which the soldered battery prevents, so holding it through a software or
- * watchdog reset does nothing. It also stays in flash mode when the first word
- * of the firmware is blank, after any reset: so erase the first 4 KB block and
- * reset. This is WCH's own method ("CH573 CH582 用户程序跳转进BOOT").
+ * After a power-on reset, the bootloader checks PB22 and stays in flash mode if it's
+ * low, for about 10 s if no flasher talks to it. The soldered battery prevents a real
+ * power-on reset. With R16_INT32K_TUNE set to 0xFFFF, a software reset counts as one:
+ * the library's HardFault_Handler() does the same.
  *
- * This erases the start of the firmware: the badge stays in flash mode (a
- * ~10 s window, longer once a flasher has talked to it) until it's reflashed.
- * Runs from RAM, as does the flash library, since the code it would run from
- * flash is being erased; interrupts are off for the same reason. */
+ * Nothing is erased, so the badge just starts again if nothing gets flashed. Upstream
+ * meant to erase the first block here, but crashed before that, at an instruction only
+ * allowed in machine mode. It worked because of the crash: that ends in
+ * HardFault_Handler(). */
 __HIGH_CODE
 void enter_bootloader(void)
 {
-	asm volatile("csrci mstatus, 0x8"); // interrupts off: handlers call into flash
-	leds_releaseall(); // still intact: block 0 holds only startup and RAM code copies
+	PFIC->IRER[0] = PFIC->IRER[1] = 0xFFFFFFFF; // all interrupts off
+	leds_releaseall();
 
-	while (FLASH_ROM_ERASE(0, EEPROM_BLOCK_SIZE))
-		;
 	FLASH_ROM_SW_RESET();
-
-	R8_SAFE_ACCESS_SIG = SAFE_ACCESS_SIG1;
-	R8_SAFE_ACCESS_SIG = SAFE_ACCESS_SIG2;
-	SAFEOPERATE;
-	R16_INT32K_TUNE = 0xFFFF; // as WCH's example does
+	sys_safe_access_enable();
+	R16_INT32K_TUNE = 0xFFFF;
+	sys_safe_access_enable();
 	R8_RST_WDOG_CTRL |= RB_SOFTWARE_RESET;
-	R8_SAFE_ACCESS_SIG = 0;
+	sys_safe_access_disable();
 	while (1)
 		;
 }

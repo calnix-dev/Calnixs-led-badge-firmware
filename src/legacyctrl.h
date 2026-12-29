@@ -1,9 +1,11 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #ifndef __LEGACYCTRL_H__
 #define __LEGACYCTRL_H__
 
 #include <stdint.h>
 
 void handle_before_rx();
+void handle_rx();
 void handle_after_rx();
 int legacy_ble_rx(uint8_t *val, uint16_t len);
 int legacy_usb_rx(uint8_t *buf, uint16_t len);

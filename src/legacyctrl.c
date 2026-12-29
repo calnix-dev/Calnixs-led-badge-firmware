@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #include "data.h"
 #include "power.h"
 #include "leddrv.h"
@@ -92,6 +93,7 @@ int legacy_ble_rx(uint8_t *val, uint16_t len)
 	}
 	c++;
 
+	handle_rx();
 	int r = data_upload_feed(val, len);
 	if (r == 0)
 		return 0;
@@ -128,6 +130,7 @@ int legacy_usb_rx(uint8_t *buf, uint16_t len)
 		return -1;
 	}
 
+	handle_rx();
 	int r = data_upload_feed(buf, len);
 	if (r == 0)
 		return 0;

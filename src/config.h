@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #ifndef __CONFIG_H__
 #define __CONFIG_H__
 
@@ -18,7 +19,7 @@ typedef struct {
 	char ble_devname[20];
 
 	uint8_t led_brightness;
-	uint16_t led_scan_freq; // Scan frequency
+	uint16_t key1_wiring; // see button.h. Was an unused scan frequency, 2000
 
 	uint8_t splash_bm_bits[SPLASH_MAX_SIZE]; // Up to 48x44 (Width x Height)
 	uint8_t splash_bm_w;

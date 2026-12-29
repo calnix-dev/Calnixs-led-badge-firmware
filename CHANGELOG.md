@@ -1,6 +1,47 @@
 # Changelog
 
-Nick's badge firmware, for the B1144C badge. Versions follow [semantic versioning](https://semver.org).
+Versions with "calnix" are this project's. Below them are [Nick's versions](#nicks-versions), which they are based on.
+
+## calnix-v2.2 (2026-12-29)
+- The flash button is the one on pin PB22 on every board: the upper one on the B1144C_250404 and B1144C_260404, the
+  lower one on the others.
+- Holding it for 5 seconds restarts the chip into flash mode on purpose. Before, the code meant to erase the first block of
+  the firmware, but crashed at `csrci mstatus`, which is not allowed in user mode. The crash handler then did the restart.
+  Nothing is erased now, so the badge starts again if nothing is flashed.
+- Also tested on the B1144C_250404. It takes the same file as the other USB-C boards.
+
+## calnix-v2.1 (2026-12-29)
+- Animations with shades are timed by the crystal instead of the internal oscillator, which was about 3 seconds off per hour.
+  Two badges started together stay together.
+
+## calnix-v2.0 (2026-12-28)
+- Messages are kept in program memory the firmware doesn't need: 256 KB from address 0x30000, instead of 32 KB of data
+  memory. The linker script keeps the firmware below it. Messages from before have to be sent again.
+- Speeds of 40 and 60 pictures a second for animations with shades.
+- Faster uploads over USB.
+
+## calnix-v1.9 (2026-12-28)
+- Support for the B1144_220515 with Micro USB, as a file of its own.
+- The upper and lower button do the same on the B1144C_250901 and the B1144C_260404. The firmware finds out at the first press
+  how they are wired, and remembers it.
+
+## calnix-v1.8 (2026-12-28)
+- The display is dark during an upload, and a running animation is always stopped first.
+
+## calnix-v1.7 (2026-12-28)
+- Plays the messages right after an upload, instead of "WORD HOMIE" and the menu.
+- Don't use this version: it did not always stop a running animation during an upload.
+
+## calnix-v1.3 to v1.5 (2026-12-28)
+- Real shades. v1.3 showed them while a computer sent the pictures, v1.4 plays them from the badge, and v1.5 has the final
+  8 shades and up to 30 pictures a second. All parts of a picture are shown in every refresh, so shades don't flicker.
+
+## calnix-v1.0 to v1.2 (2026-12-28)
+- Plays the saved messages right after switching on. The lower button during the startup text opens the menu instead.
+- Own startup text, without FOSSASIA's scrolling text.
+- The display code runs from RAM, and the radio's interrupts go first, for a better Bluetooth connection.
+
+# Nick's versions
 
 ## v1.4.0
 - Uploads of up to 32,256 bytes, four times the stock 8 KB: about 450 animation frames.

@@ -1,12 +1,19 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #ifndef __DATA_H__
 #define __DATA_H__
 
+/* Messages are kept in the part of program flash the firmware doesn't need: 256 KB,
+ * against 32 KB of data flash, and readable like memory. Link.ld keeps the firmware
+ * below it. It can only be erased in blocks of 4 KB, and written in 4-byte words. */
+#define STORE_START              (192 * 1024)
+#define DATA_MAX_UPLOAD          (FLASH_ROM_MAX_SIZE - STORE_START) // header included
+#define STORE(offs)              ((const uint8_t *)(STORE_START + (offs)))
+
 /* The last two 256-byte pages of data flash hold settings: the high score at
- * their start, the config (config.c) at their end. Uploads stay below them. */
+ * their start, the config (config.c) at their end. */
 #define DATA_TAIL_START          (EEPROM_MAX_SIZE - 2 * EEPROM_PAGE_SIZE)
 #define HIGHSCORE_EEPROM_OFFSET  DATA_TAIL_START
 #define HIGHSCORE_MAGIC          0xA55A
-#define DATA_MAX_UPLOAD          DATA_TAIL_START // header included
 
 #include <stdint.h>
 
@@ -27,9 +34,12 @@ typedef struct {
 	uint8_t border_size[4];
 	uint8_t pad2[2];
 	uint8_t timestamp[6];
-	uint8_t ext_magic[2]; // "TL" when the extension fields (invert, bands) are valid
+	uint8_t ext_magic[2]; // "TL" when the extension fields (invert, shaded, bands) are valid
 	uint8_t invert;       // bitmask: show message n inverted, lighting the empty space too
-	uint8_t pad1;
+	/* Bitmask: message n is an animation with shades. A frame is three planes side by
+	 * side, 48 columns each like normal frames: bits 0, 1 and 2 of every pixel's
+	 * shade, 0 (off) to 7. Its speeds are faster too, see shade_time in main.c */
+	uint8_t shaded;
 
 	/* Tall images: message n is bands[n] 11-row bands stacked top to bottom, stored
 	 * one after another as if side by side. 0 or 1 means a normal 11-row bitmap. */
@@ -40,6 +50,9 @@ typedef struct {
 
 	uint8_t *bitmapdata;
 }  __attribute__((packed)) data_legacy_t;
+
+#define SHADE_BITS            (3)
+#define SHADE_FRAME_COLS      (48 * SHADE_BITS)
 
 #define BORDER_CUSTOM         (1 << 7)
 #define BORDER_CW             (1 << 6)

@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #include "CH58xBLE_LIB.h"
 #include "button.h"
 #include <stdbool.h>
@@ -17,9 +18,40 @@ static tmosTaskID button_task_id = INVALID_TASK_ID;
 #define BTN_PRESS (1 << 0)
 static uint16_t btn_task(tmosTaskID, uint16_t);
 
+volatile uint8_t key1_down, key1_wiring;
+volatile uint8_t pin_held[KEY_INDEX];
+volatile uint16_t key1_glitches;
+static uint8_t key1_pull_up, key1_level; // the pull now, the level with the other one
+
+/* Read KEY1 and turn its pull around for the next reading. Let go, the pin follows
+ * the pull. Pressed, it has the same level with both. Waiting for the pin to settle
+ * here would hold up the display refresh, so each call does one of the two. */
+__HIGH_CODE
+static void key1_read(void)
+{
+	uint8_t level = (R32_PA_PIN & KEY1_PIN) != 0;
+
+	key1_down = level == key1_level;
+	key1_level = level;
+	key1_pull_up = !key1_pull_up;
+	if (key1_pull_up) {
+		R32_PA_PD_DRV &= ~KEY1_PIN;
+		R32_PA_PU |= KEY1_PIN;
+	} else {
+		R32_PA_PU &= ~KEY1_PIN;
+		R32_PA_PD_DRV |= KEY1_PIN;
+	}
+}
+
 void btn_init()
 {
 	GPIOA_ModeCfg(KEY1_PIN, GPIO_ModeIN_PD);
+	key1_pull_up = 0;
+	// Know the key's state right away, such as the press that woke the badge
+	for (int i = 0; i < 3; i++) {
+		DelayUs(50);
+		key1_read();
+	}
 	GPIOB_ModeCfg(KEY2_PIN, GPIO_ModeIN_PU);
 
 	TMR3_TimerInit(FREQ_SYS/BUTTON_SCAN_FREQ);
@@ -113,18 +145,24 @@ static void check(int k)
 	static int hold[KEY_INDEX], is_longpress[KEY_INDEX];
 	if (k >= KEY_INDEX) return; // TODO: assert instead
 
-	if (debounce(k, isPressed(k))) {
+	// k is the pin here. Its first press can change which key that is.
+	pin_held[k] = debounce(k, PIN_PRESSED(k));
+	if (pin_held[k]) {
+		if (k == KEY1 && !key1_down)
+			key1_glitches++;
+		if (k == KEY1 && key1_down)
+			key1_wiring = key1_level ? KEY1_TO_VCC : KEY1_TO_GND;
 		hold[k]++;
 		if (hold[k] >= LONGPRESS_THRES && is_longpress[k] == 0) {
 			is_longpress[k] = 1;
-			longPressPending[k] = true;
+			longPressPending[KEY_SWAP(k)] = true;
 			if (button_task_id != INVALID_TASK_ID) {
 				tmos_set_event(button_task_id, BTN_PRESS);
 			}
 		}
 	} else {
 		if (hold[k] > 0 && hold[k] < LONGPRESS_THRES) {
-			onePressPending[k] = true;
+			onePressPending[KEY_SWAP(k)] = true;
 			if (button_task_id != INVALID_TASK_ID) {
 				tmos_set_event(button_task_id, BTN_PRESS);
 			}
@@ -137,6 +175,7 @@ static void check(int k)
 __HIGH_CODE
 static void check_keys()
 {
+	key1_read();
 	for (int k=0; k<KEY_INDEX; k++) {
 		check(k);
 	}

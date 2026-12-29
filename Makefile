@@ -13,18 +13,30 @@ TARGET = badgemagic-ch582
 # USBC_VERSION = 1
 # Set to 2 to build for 2-key hardware (default: 4)
 # KEY_COUNT = 2
+# The boards Calnix's firmware was tested on: make BOARD=b1144c or make BOARD=b1144-microusb
+ifeq ($(BOARD), b1144c)
+KEY_COUNT = 2
+HARDWARE_B1144C = 1
+else ifeq ($(BOARD), b1144-microusb)
+KEY_COUNT = 2
+HARDWARE_REV1 = 1
+else ifneq ($(BOARD),)
+$(error Unknown BOARD $(BOARD). Use b1144c or b1144-microusb)
+endif
+ifneq ($(BOARD),)
+BUILD_DIR ?= build/$(BOARD)
+endif
 # optimization for size
 OPT = -Os
 
 
 #######################################
-# Get current version
+# Version
 #######################################
-VERSION = $(shell git describe --tags --dirty)
-VERSION_ABBR = $(shell git describe --abbrev=0 --tags 2>/dev/null || echo "unknown")
-ifeq ($(VERSION_ABBR),unknown)
-	$(warning Unable to determine version from git tags)
-endif
+# Part of the USB serial number, by which programs know what the badge can do: keep the form
+# calnix-vMAJOR.MINOR. The startup text is CHARGING_TEXT in src/main.c.
+VERSION = calnix-v2.2
+VERSION_ABBR = v2.2
 
 #######################################
 # key count variant

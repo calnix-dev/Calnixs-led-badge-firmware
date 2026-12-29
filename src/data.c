@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -22,11 +23,11 @@ uint32_t bigendian16_sum(uint16_t *s, int len)
 
 void data_get_header(data_legacy_t *buf)
 {
-	EEPROM_READ(0, buf, LEGACY_HEADER_SIZE);
+	memcpy(buf, STORE(0), LEGACY_HEADER_SIZE);
 }
 
-/* Messages are read from data flash as they're shown, not loaded into RAM:
- * flash has room for over 30 KB of them, RAM for only a few. A message is
+/* Messages are read from flash as they're shown, not loaded into RAM: flash has
+ * room for 256 KB of them, RAM for only a few. A message is
  * stored as 8-column strips of 11 bytes, one per row, the leftmost column in
  * the top bit. The strips read last are kept decoded, a column per uint16_t. */
 #define STRIP_COLS   (8)
@@ -34,7 +35,7 @@ void data_get_header(data_legacy_t *buf)
 #define CACHE_STRIPS (16) // a frame spans up to 7 strips, a tall image's 2 bands 14
 
 static struct {
-	uint16_t addr; // 0 for none: strips start after the header
+	uint32_t addr; // 0 for none: strips start after the header
 	uint16_t cols[STRIP_COLS];
 } cache[CACHE_STRIPS];
 
@@ -61,12 +62,10 @@ uint16_t bm_col(bm_t *bm, int x)
 	if (bm->buf)
 		return bm->buf[x];
 
-	uint16_t addr = bm->flash_offs + x / STRIP_COLS * STRIP_BYTES;
+	uint32_t addr = bm->flash_offs + x / STRIP_COLS * STRIP_BYTES;
 	int slot = (addr - LEGACY_HEADER_SIZE) / STRIP_BYTES % CACHE_STRIPS;
 	if (cache[slot].addr != addr) {
-		uint8_t rows[STRIP_BYTES];
-		EEPROM_READ(addr, rows, STRIP_BYTES);
-		decode_strip(rows, cache[slot].cols);
+		decode_strip(STORE(addr), cache[slot].cols);
 		cache[slot].addr = addr;
 	}
 	return cache[slot].cols[x % STRIP_COLS];
@@ -78,8 +77,8 @@ static uint16_t content_width(bm_t *bm)
 	int strips = bm->width * MAX(bm->bands, 1) / STRIP_COLS;
 	uint16_t w = 0;
 	for (int s = 0; s < strips; s++) {
-		uint8_t rows[STRIP_BYTES], lit = 0;
-		EEPROM_READ(bm->flash_offs + s * STRIP_BYTES, rows, STRIP_BYTES);
+		const uint8_t *rows = STORE(bm->flash_offs + s * STRIP_BYTES);
+		uint8_t lit = 0;
 		for (int j = 0; j < STRIP_BYTES; j++)
 			lit |= rows[j];
 		for (int i = STRIP_COLS - 1; i >= 0; i--) {
@@ -114,6 +113,7 @@ bm_t *flash2newbm(uint32_t n)
 	bm->flash_offs = offs;
 
 	if (!memcmp(header.ext_magic, "TL", 2)) {
+		bm->is_shaded = (header.shaded & (1 << n)) && bm->width % SHADE_FRAME_COLS == 0;
 		bm->is_inverted = (header.invert & (1 << n)) != 0;
 		bm->border_style = header.border_style[n];
 		bm->border_size = (header.border_size[n / 2] >> (n % 2 * 4)) & 0x0F;
@@ -131,12 +131,14 @@ bm_t *flash2newbm(uint32_t n)
 	return bm;
 }
 
-/* Uploads are written to data flash as they arrive, since RAM can't hold a
- * big one, erasing a page ahead of the writes. The header goes in last, so an
- * upload cut short leaves no messages rather than broken ones. */
+/* Uploads are written to flash as they arrive, since RAM can't hold a big one: a
+ * page at a time, erasing a block ahead of the writes. The header goes in last, so
+ * an upload cut short leaves no messages rather than broken ones. */
 static struct {
-	uint8_t header[LEGACY_HEADER_SIZE];
-	uint16_t pos, len, erased;
+	uint8_t header[LEGACY_HEADER_SIZE] __attribute__((aligned(4)));
+	uint8_t page[EEPROM_PAGE_SIZE] __attribute__((aligned(4)));
+	uint32_t pos, len, erased;
+	uint32_t written; // up to here; the bytes from here to pos wait in page
 	int receiving;
 } up;
 
@@ -149,6 +151,42 @@ void data_upload_start(void)
 data_legacy_t *data_upload_header(void)
 {
 	return (data_legacy_t *)up.header;
+}
+
+/* The store begins after the firmware. Whatever goes wrong, never touch that. */
+static int store_erase_block(uint32_t offs)
+{
+	if (offs % EEPROM_BLOCK_SIZE || offs >= DATA_MAX_UPLOAD)
+		return -1;
+	return FLASH_ROM_ERASE(STORE_START + offs, EEPROM_BLOCK_SIZE);
+}
+
+static int store_write(uint32_t offs, void *buf, uint32_t len)
+{
+	len = (len + 3) & ~3u;
+	if (offs % 4 || offs + len > DATA_MAX_UPLOAD)
+		return -1;
+	if (FLASH_ROM_WRITE(STORE_START + offs, buf, len))
+		return -1;
+	return FLASH_ROM_VERIFY(STORE_START + offs, buf, len);
+}
+
+/* Write what waits in the page buffer */
+static int store_flush(void)
+{
+	uint32_t in_page = up.written % EEPROM_PAGE_SIZE;
+	if (up.pos == up.written)
+		return 0;
+	if (up.written >= up.erased) {
+		if (store_erase_block(up.erased))
+			return -1;
+		up.erased += EEPROM_BLOCK_SIZE;
+	}
+	if (store_write(up.written, up.page + in_page, up.pos - up.written))
+		return -1;
+	up.written = up.pos;
+	memset(up.page, 0, sizeof(up.page));
+	return 0;
 }
 
 /* Takes the next part of an upload: returns 0 while more is to come, 1 once
@@ -171,25 +209,25 @@ int data_upload_feed(const uint8_t *buf, uint16_t n)
 		if (len > DATA_MAX_UPLOAD)
 			goto fail;
 		up.len = len;
-		if (EEPROM_ERASE(0, EEPROM_PAGE_SIZE)) // the old header first
+		if (store_erase_block(0)) // with the old header
 			goto fail;
-		up.erased = EEPROM_PAGE_SIZE;
+		up.erased = EEPROM_BLOCK_SIZE;
+		up.written = up.pos;
 	}
 
-	n = MIN(n, up.len - up.pos); // the last packet is padded
-	if (n) {
-		for (; up.erased < up.pos + n; up.erased += EEPROM_PAGE_SIZE)
-			if (EEPROM_ERASE(up.erased, EEPROM_PAGE_SIZE))
-				goto fail;
-		if (EEPROM_WRITE(up.pos, (void *)buf, n))
+	while (n && up.pos < up.len) { // the last packet is padded
+		up.page[up.pos++ % EEPROM_PAGE_SIZE] = *buf++;
+		n--;
+		if (up.pos % EEPROM_PAGE_SIZE == 0 && store_flush())
 			goto fail;
-		up.pos += n;
 	}
 	if (up.pos < up.len)
 		return 0;
 
+	if (store_flush())
+		goto fail;
 	up.receiving = 0;
-	if (EEPROM_WRITE(0, up.header, LEGACY_HEADER_SIZE))
+	if (store_write(0, up.header, LEGACY_HEADER_SIZE))
 		return -3;
 	return 1;
 fail:

@@ -1,68 +1,48 @@
-name: Badgemagic Firmware build
+name: Build
 
-on:
-  push:
-  pull_request:
-    branches: [master]
+on: [push, pull_request]
+
+permissions:
+  contents: read
 
 env:
-  MRS_TOOLCHAIN: MRS_Toolchain_Linux_x64_V1.92
-  USBC_4KEY_BUILD_DIR: usb-c-4key
-  USBC_2KEY_BUILD_DIR: usb-c-2key
-  MICROB_4KEY_BUILD_DIR: micro-b-4key
-  MICROB_2KEY_BUILD_DIR: micro-b-2key
-  BIN_TYPES: '{.bin,.elf}'
+  GCC: xpack-riscv-none-elf-gcc-15.2.0-1
+  GCC_URL: https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v15.2.0-1
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # fetch tags for versioning
 
-      - name: Cache toolchain
-        id: cache-toolchain
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.MRS_TOOLCHAIN }}
-          key: ${{ env.MRS_TOOLCHAIN }}-cache
-
-      - if: ${{ steps.cache-toolchain.outputs.cache-hit != 'true' }}
-        name: Download toolchain
+      - name: Get the compiler
         run: |
-          wget https://github.com/ch32-riscv-ug/MounRiver_Studio_Community_miror/releases/download/1.92-toolchain/${{ env.MRS_TOOLCHAIN }}.tar.xz
-          tar -xvf ${{ env.MRS_TOOLCHAIN }}.tar.xz
+          curl -fsSLO "$GCC_URL/$GCC-linux-x64.tar.gz"
+          curl -fsSLO "$GCC_URL/$GCC-linux-x64.tar.gz.sha"
+          sha256sum -c "$GCC-linux-x64.tar.gz.sha"
+          tar xzf "$GCC-linux-x64.tar.gz" -C "$RUNNER_TEMP"
 
-      - name: Build firmware
+      - name: Build for both boards
         run: |
-          export PREFIX=${{ env.MRS_TOOLCHAIN }}/RISC-V_Embedded_GCC/bin/riscv-none-embed-
-          BUILD_DIR=${{ env.USBC_4KEY_BUILD_DIR }} HARDWARE_REV3=1 KEY_COUNT=4 make -j$(nproc)
-          BUILD_DIR=${{ env.USBC_2KEY_BUILD_DIR }} KEY_COUNT=2 make -j$(nproc)
-          BUILD_DIR=${{ env.MICROB_4KEY_BUILD_DIR }} HARDWARE_REV1=1 KEY_COUNT=4 make -j$(nproc)
-          BUILD_DIR=${{ env.MICROB_2KEY_BUILD_DIR }} HARDWARE_REV1=1 KEY_COUNT=2 make -j$(nproc)
+          for board in b1144c b1144-microusb; do
+            make -j"$(nproc)" BOARD=$board PREFIX="$RUNNER_TEMP/$GCC/bin/riscv-none-elf-"
+          done
+          sha256sum build/*/badgemagic-ch582.bin
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test the compiled code in an emulator
+        run: |
+          pip install -r tests/requirements.txt
+          for board in b1144c b1144-microusb; do
+            python tests/emu_store.py build/$board/badgemagic-ch582
+            python tests/emu_boot.py build/$board/badgemagic-ch582
+            python tests/emu_btn.py build/$board/badgemagic-ch582
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: badgemagic-firmware
-          path: |
-            ${{ env.USBC_4KEY_BUILD_DIR }}/badgemagic-*
-            ${{ env.USBC_2KEY_BUILD_DIR }}/badgemagic-*
-            ${{ env.MICROB_4KEY_BUILD_DIR }}/badgemagic-*
-            ${{ env.MICROB_2KEY_BUILD_DIR }}/badgemagic-*
-
-      # Skip upload APK for pull requests & only allow binaries build from master
-      - if: ${{ github.event_name != 'pull_request' && github.ref_name == 'master' }}
-        name: Upload firmware binaries to bin branch
-        run: |
-          git config --global user.name "${{ github.workflow }}"
-          git config --global user.email "gh-actions@${{ github.repository_owner }}"
-
-          git checkout --orphan bin
-          git reset
-          git add ${{ env.USBC_4KEY_BUILD_DIR }}/badgemagic-*${{ env.BIN_TYPES }}
-          git add ${{ env.USBC_2KEY_BUILD_DIR }}/badgemagic-*${{ env.BIN_TYPES }}
-          git add ${{ env.MICROB_4KEY_BUILD_DIR }}/badgemagic-*${{ env.BIN_TYPES }}
-          git add ${{ env.MICROB_2KEY_BUILD_DIR }}/badgemagic-*${{ env.BIN_TYPES }}
-          git commit -am "[Auto] Update firmware binaries from ${{ github.ref_name }} ($(date +%Y-%m-%d.%H:%M:%S))"
-          git push --force origin bin
+          name: firmware
+          path: build/*/badgemagic-ch582.bin

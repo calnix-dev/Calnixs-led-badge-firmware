@@ -1,8 +1,9 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 ENTRY( _start )
 
 MEMORY
 {
-	FLASH (rx) : ORIGIN = 0x00000000, LENGTH = 448K 
+	FLASH (rx) : ORIGIN = 0x00000000, LENGTH = 192K /* the rest holds messages, see STORE_START in data.h */
 	RAM (xrw) : ORIGIN = 0x20003800, LENGTH = 32K
 }
 

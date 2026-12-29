@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #ifndef __LEDDRV_H__
 #define __LEDDRV_H__
 
@@ -22,6 +23,14 @@ extern volatile uint8_t led_comp;
 
 void led_init();
 void leds_releaseall();
+/* Pixels of a double column lit together, as the pins to drive low */
+typedef struct {
+	uint32_t dir_B;
+	uint16_t dir_A; // port A has 16 pins
+	uint8_t count;
+} led_phase_t;
+void led_prepare(int dcol, uint16_t col1_val, uint16_t col2_val, led_phase_t *p);
+void led_show(int dcol, const led_phase_t *p, int strong_thres);
 int led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val);
 void led_write2row_raw(int row, int which_half, uint32_t val);
 

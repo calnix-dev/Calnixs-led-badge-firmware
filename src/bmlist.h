@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #ifndef __BMLIST_H__
 #define __BMLIST_H__
 
@@ -5,9 +6,10 @@
 #include <stdlib.h>
 
 typedef struct bm_st {
+	uint8_t    is_shaded; // frames of three planes, see SHADE_FRAME_COLS
 	uint16_t   *buf;      // NULL for bitmaps read from flash, see bm_col()
-	uint16_t    flash_offs;
-	uint16_t    width;     // of one band
+	uint32_t    flash_offs; // in the store, see data.h
+	int32_t     width;     // of one band; signed, as it's compared with negative positions
 	uint8_t     bands;     // 11-row bands stacked vertically; 0 or 1 for normal bitmaps
 	uint8_t     modes;
 	uint8_t     border_style; // see data_legacy_t

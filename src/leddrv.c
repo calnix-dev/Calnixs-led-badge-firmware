@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #include "leddrv.h"
 
 #define LED_PINCOUNT (23)
@@ -24,6 +25,10 @@
  * between it and a bank that's not yet updated light briefly.
  */
 
+/* Everything the refresh interrupt calls runs from RAM (__HIGH_CODE), and the pin
+ * table is there too. From flash, lighting a column took up to ~85 us, 2000 times
+ * a second. That kept the radio from answering in time (Bluetooth allows 150 us):
+ * connecting mostly failed, and streaming stalled for seconds. */
 #define REG32(bank, offset) (*(volatile uint32_t *)((bank)->base + (offset)))
 
 typedef struct pinbank {
@@ -49,6 +54,7 @@ volatile uint8_t led_comp = 50;
 
 /* Park this bank's LED pins: inputs with pull-up and pull-down (PD_DRV is a
  * pull-down enable on inputs) holding them near mid-supply. */
+__HIGH_CODE
 static void bank_park(pinbank_t *bank)
 {
 	uint32_t m = bank->bankpins_mask;
@@ -63,6 +69,7 @@ static void bank_park(pinbank_t *bank)
 /* Drive this bank's LED pins: those in dir as outputs at their level in out
  * (PD_DRV selecting 20 mA drive where strong), the rest floating with their
  * pulls off, still at the level they were parked at. */
+__HIGH_CODE
 static void bank_drive(pinbank_t *bank, uint32_t out, uint32_t dir, uint32_t strong)
 {
 	uint32_t m = bank->bankpins_mask;
@@ -78,7 +85,7 @@ static void bank_drive(pinbank_t *bank, uint32_t out, uint32_t dir, uint32_t str
 	GPIO_Pin_##pinnr_ \
 }
 
-static const pindesc_t led_pins[LED_PINCOUNT] = {
+static pindesc_t led_pins[LED_PINCOUNT] = { // not const, to keep it in RAM
 	PINDESC(A, 15), // A
 	PINDESC(B, 18), // B
 	PINDESC(B, 0),  // C
@@ -129,6 +136,7 @@ void led_init()
 	bank_park(&g_PinBanks.B);
 }
 
+__HIGH_CODE
 void leds_releaseall() {
 	if (g_lit_col) {
 		REG32(g_lit_col->bank, GPIO_DIR) &= ~g_lit_col->pin_mask;
@@ -138,15 +146,12 @@ void leds_releaseall() {
 	bank_park(&g_PinBanks.B);
 }
 
-/* Light column dcol's lit pixels; returns how many there are */
-static int led_write2dcol_raw(int dcol, uint32_t val)
+/* Work out the pins of double column dcol's lit pixels, for led_show() */
+__HIGH_CODE
+static void prepare_raw(int dcol, uint32_t val, led_phase_t *p)
 {
-	const pindesc_t *col = &led_pins[dcol];
 	uint32_t dir_A = 0, dir_B = 0;
 	int on_count = 0;
-
-	if (g_lit_col) // no release since the last column (full brightness)
-		leds_releaseall();
 
 	for (int i=0; i<LED_PINCOUNT; i++) {
 		if (i == dcol) continue;
@@ -160,21 +165,34 @@ static int led_write2dcol_raw(int dcol, uint32_t val)
 		val >>= 1;
 	}
 
-	uint32_t strong = (on_count > led_strong_thres) ? 0xFFFFFFFF : 0;
+	p->dir_A = dir_A;
+	p->dir_B = dir_B;
+	p->count = on_count;
+}
+
+/* Light double column dcol's pixels in p, instead of any lit now */
+__HIGH_CODE
+void led_show(int dcol, const led_phase_t *p, int strong_thres)
+{
+	const pindesc_t *col = &led_pins[dcol];
+	uint32_t strong = (p->count > strong_thres) ? 0xFFFFFFFF : 0;
+
+	if (g_lit_col) // no release since the last column (full brightness)
+		leds_releaseall();
 
 	// Lit pixels' pins low; the column pin set high but still floating
 	uint32_t out_A = (col->bank == &g_PinBanks.A) ? col->pin_mask : 0;
 	uint32_t out_B = (col->bank == &g_PinBanks.B) ? col->pin_mask : 0;
-	bank_drive(&g_PinBanks.A, out_A, dir_A, strong);
-	bank_drive(&g_PinBanks.B, out_B, dir_B, strong);
+	bank_drive(&g_PinBanks.A, out_A, p->dir_A, strong);
+	bank_drive(&g_PinBanks.B, out_B, p->dir_B, strong);
 
 	// Switch the column on
 	REG32(col->bank, GPIO_PD_DRV) |= strong & col->pin_mask;
 	REG32(col->bank, GPIO_DIR) |= col->pin_mask;
 	g_lit_col = col;
-	return on_count;
 }
 
+__HIGH_CODE
 static uint32_t combine_cols(uint16_t col1_val, uint16_t col2_val)
 {
 	uint32_t dval = 0;
@@ -191,7 +209,8 @@ static uint32_t combine_cols(uint16_t col1_val, uint16_t col2_val)
 	return dval;
 }
 
-int led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val)
+__HIGH_CODE
+void led_prepare(int dcol, uint16_t col1_val, uint16_t col2_val, led_phase_t *p)
 {
 	// first leds in first two columns are switched
 	if (dcol == 0) {
@@ -200,7 +219,17 @@ int led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val)
 		col1_val = (col1_val & 0xFFFE) | b2;
 		col2_val = (col2_val & 0xFFFE) | b1;
 	}
-	return led_write2dcol_raw(dcol, combine_cols(col1_val, col2_val));
+	prepare_raw(dcol, combine_cols(col1_val, col2_val), p);
+}
+
+/* Light double column dcol's lit pixels; returns how many there are */
+__HIGH_CODE
+int led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val)
+{
+	led_phase_t p;
+	led_prepare(dcol, col1_val, col2_val, &p);
+	led_show(dcol, &p, led_strong_thres);
+	return p.count;
 }
 
 void led_write2row_raw(int row, int which_half, uint32_t val)
