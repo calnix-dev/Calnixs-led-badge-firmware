@@ -50,7 +50,7 @@ fixes. Messages in the format of the original firmware still work.
 
 - The badge plays your messages as soon as it is on. To get the menu instead, press the lower button while the startup text
   scrolls by.
-- Send animations over USB with the LED badge app that goes with this firmware, or with any program for the original badges.
+- Send animations over USB with the LED badge app that goes with this firmware (see [led-animation-app](https://github.com/calnix-dev/led-animation-app)), or with any program for the original badges.
 - **Bluetooth:** the code for uploads is still there, for FOSSASIA's Badge Magic app. This version was only tested over USB.
 
 ## Credits
