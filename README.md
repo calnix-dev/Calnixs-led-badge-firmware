@@ -54,8 +54,8 @@ fixes. Messages in the format of the original firmware still work.
 - The badge plays your messages as soon as it is on. To get the menu instead, press the lower button while the startup text
   scrolls by.
 - Send animations over USB with the LED badge app that goes with this firmware (see [led-animation-app](https://github.com/calnix-dev/led-animation-app)), or with any program for the original badges.
-- **From a phone:** choose BT-PAIRING in the menu and use the [phone app](https://calnix.dev/led-animation-app/phone/). It is a
-  web page, for browsers with Web Bluetooth. On an iPhone, open it in the free app Bluefy. Other apps for the original badges
+- **From a phone:** choose BT-PAIRING in the menu and use this [web page](https://calnix.dev/led-animation-app/phone/). It
+  needs no cable, but a browser with Web Bluetooth: on an iPhone, that is the free app Bluefy. Apps for the original badges
   should work too, but this wasn't tested.
 - **PIN:** it is off at first, so anyone nearby can send something while a badge is in BT-PAIRING. Turn it on in the menu, under
   security.

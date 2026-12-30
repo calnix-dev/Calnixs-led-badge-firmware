@@ -151,7 +151,7 @@ button once: that's how the firmware finds out how they are wired on your board,
 Then send it a first animation:
 
 - **From a phone:** in the badge's menu, go down to BT-PAIRING with the lower button, and hold the upper one to choose it. Open
-  the [phone app](https://calnix.dev/led-animation-app/phone/), pick **40C3** and press **Send to badge**. On an iPhone, open the
+  this [web page](https://calnix.dev/led-animation-app/phone/), pick **40C3** and press **Send to badge**. On an iPhone, open the
   page in the free app [Bluefy](https://apps.apple.com/app/id1492822055), as Safari can't use Bluetooth.
 - **From a computer:** use the [LED badge app](https://github.com/calnix-dev/led-animation-app) over USB. This needs no driver.
 
