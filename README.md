@@ -1,83 +1,112 @@
 # Calnix's badge firmware
 
-Firmware for 44×11 LED name badges with a **WCH CH582M** chip: real shades, animations at up to 60 pictures a second, and
-256 KB for messages. It is based on [Nick's badge firmware](https://github.com/Nixntric/nicks-badge-firmware) v1.4.0,
-which is based on [FOSSASIA's badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware).
+This firmware is for LED name badges that have 44×11 dots and a **WCH CH582M** chip. It shows 8 shades of brightness and 60
+pictures each second. It has 256 KB of memory for messages.
 
-- **[FLASHING.md](FLASHING.md): from a stock badge to this firmware, on Windows or Linux**
-- [firmware](firmware): the finished files, v2.4
-- [BUILDING.md](BUILDING.md): build it yourself, on Windows or Linux
-- [CHANGELOG.md](CHANGELOG.md): every version
-- [FORMAT.md](FORMAT.md): what to send to the badge, for people who write programs
+Its base is [Nick's badge firmware](https://github.com/Nixntric/nicks-badge-firmware) v1.4.0. The base of Nick's firmware is
+[FOSSASIA's badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware).
 
-> **There is no way back to the original firmware.** It is read-protected, so nobody can make a copy of it first.
-> Firmware for the wrong board can break a badge for good. Check yours against the table below. You do this at your own risk.
+| Document | Contents |
+|---|---|
+| **[FLASHING.md](FLASHING.md)** | **How to install this firmware on a new badge, with Windows or Linux** |
+| [firmware](firmware) | The firmware files, v2.4 |
+| [BUILDING.md](BUILDING.md) | How to build the firmware, with Windows or Linux |
+| [CHANGELOG.md](CHANGELOG.md) | The changes in each version |
+| [FORMAT.md](FORMAT.md) | The data format, for persons who write programs |
+
+> [!WARNING]
+> - You cannot install the original firmware again. The chip has read protection, thus you cannot make a copy of it.
+> - Firmware for a different board can cause permanent damage to the badge. Make sure that your board is in the table below.
+> - You do this at your own risk.
 
 ## Supported boards
 
-All of them have a CH582M, 44×11 LEDs, two buttons and a soldered battery. Open the case and read the number on the board.
+All these boards have a CH582M chip, 44×11 LEDs, two buttons and a soldered battery. Open the case and read the number on the
+board.
 
 | Board | USB port | Firmware file | Flash button |
 |---|---|---|---|
-| **B1144_220515** | Micro USB | `...-b1144-microusb.bin` | the one next to the USB port |
-| **B1144C_240525** | USB-C | `...-b1144c.bin` | the one next to the USB port |
-| **B1144C_250404** | USB-C | `...-b1144c.bin` | the one **away from** the USB port |
-| **B1144C_250901** | USB-C | `...-b1144c.bin` | the one next to the USB port |
-| **B1144C_260404** | USB-C | `...-b1144c.bin` | the one **away from** the USB port |
+| **B1144_220515** | Micro USB | `...-b1144-microusb.bin` | The button near the USB port |
+| **B1144C_240525** | USB-C | `...-b1144c.bin` | The button near the USB port |
+| **B1144C_250404** | USB-C | `...-b1144c.bin` | The button **away from** the USB port |
+| **B1144C_250901** | USB-C | `...-b1144c.bin` | The button near the USB port |
+| **B1144C_260404** | USB-C | `...-b1144c.bin` | The button **away from** the USB port |
 
-The numbers don't tell which button it is: the 250404 has it at the other end than the boards before and after it.
+- Always use the table to find the flash button. You cannot calculate its position from the board number.
+- We installed the firmware on each of these boards and did a test. The last test on the B1144C_240525 was with v2.2.
+- We did no tests with other boards, other chips, badges with four buttons, or displays with 48 or 55 columns.
+- Do not use the file for one type of USB port on the other type. One LED line connects to a different pin. On USB-C boards,
+  that pin is the reset pin.
 
-Each of these was flashed and tested on a real badge, the B1144C_240525 last with v2.2. Anything else is untested: other board numbers, badges with four
-buttons, 48 or 55 columns, or another chip.
+## Differences from Nick's v1.4.0
 
-The two files are not interchangeable: one LED line is on another pin, which is the reset pin on the USB-C boards.
-
-## What's new since Nick's v1.4.0
-
-| | Nick's v1.4.0 | This firmware (v2.4) |
+| Function | Nick's v1.4.0 | This firmware (v2.4) |
 |---|---|---|
-| Brightness of a dot | on or off | **8 shades** |
-| Animations | up to 8 pictures a second | **up to 60** with shades |
-| Space for messages | 32 KB | **256 KB**, in program memory the firmware doesn't need |
-| Timing | internal oscillator, about 3 seconds off per hour | shades: the crystal |
-| Several badges as one display | | **keep together by radio**, no cable |
-| Uploads over Bluetooth | 16 bytes at a time: minutes | also **compressed**: seconds |
-| After switching on, and after an upload | opens the menu | **plays your messages** |
-| Boards | B1144C | also the **B1144 with Micro USB**, and the **B1144C_250404** and **B1144C_260404**, whose buttons are wired the other way round |
-| Hold the flash button for 5 s | starts flash mode, but by way of a crash | starts flash mode on purpose. Nothing is erased, so without flashing the badge starts again |
+| Brightness of a dot | On or off | **8 shades** |
+| Speed of animations | 8 pictures each second, maximum | **60** pictures each second, maximum, with shades |
+| Memory for messages | 32 KB | **256 KB**, in program memory that the firmware does not use |
+| Clock for animations | Internal oscillator, with an error of approximately 3 seconds each hour | Crystal, for animations with shades |
+| More than one badge as one display | No | **Yes, through radio.** You do not need a cable. |
+| Time to send data through Bluetooth | Minutes: 16 bytes in each step | **Seconds:** the data is compressed |
+| When the badge starts, and after you send data | The menu shows | **The messages show** |
+| Boards | B1144C | B1144C, **B1144 with Micro USB**, **B1144C_250404** and **B1144C_260404** |
+| When you hold the flash button for 5 seconds | Flash mode starts, because of a software error | Flash mode starts correctly, and the firmware stays on the chip |
 
-From Nick's version it keeps the brightness menu, tall images, inverted messages, borders, a steady 90 Hz display and many
-fixes. Messages in the format of the original firmware still work.
+These functions of Nick's firmware did not change: the brightness menu, tall images, inverted messages, borders and the 90 Hz
+display. The badge also accepts messages in the format of the original firmware.
 
-## Using it
+## Use the badge
 
-- The badge plays your messages as soon as it is on. To get the menu instead, press the lower button while the startup text
-  scrolls by.
-- Send animations over USB with the LED badge app that goes with this firmware (see [led-animation-app](https://github.com/calnix-dev/led-animation-app)), or with any program for the original badges.
-- **From a phone:** choose BT-PAIRING in the menu and use this [web page](https://calnix.dev/led-animation-app/phone/). It
-  needs no cable, but a browser with Web Bluetooth: on an iPhone, that is the free app Bluefy. Apps for the original badges
-  should work too, but this wasn't tested.
-- **PIN:** it is off at first, so anyone nearby can send something while a badge is in BT-PAIRING. Turn it on in the menu, under
-  security.
-- **Several badges:** send each its part of a show, all with as many pictures at the same speed. They find each other by radio.
-  The lower button restarts the show on all of them. Badges of someone else nearby join in if their show is as long and as
-  fast as yours, even if it is another one.
+### Open the menu
+
+- When the badge shows messages, hold the lower button.
+- When the badge starts, push the lower button while the start text moves across the display.
+
+In the menu, push the lower button to go down. Hold the upper button to select an item.
+
+### Send messages from a computer
+
+Use the LED badge program from [led-animation-app](https://github.com/calnix-dev/led-animation-app) with a USB cable. You can also
+use programs for the original badges.
+
+### Send messages from a phone
+
+1. Select BT-PAIRING in the menu of the badge.
+2. Open this [web page](https://calnix.dev/led-animation-app/phone/) on the phone. The browser must have Web Bluetooth. On an
+   iPhone, use the free browser Bluefy.
+3. Select an animation and send it.
+
+We did not do a test with the apps for the original badges.
+
+### Set a PIN
+
+When the badge is new, the PIN is off. While BT-PAIRING is on, all persons near you can send data to the badge. To prevent this,
+select SECURITY in the menu and set the PIN to on.
+
+### Use more than one badge as one display
+
+1. Send each badge its part of the show. All parts must have the same number of pictures and the same speed.
+2. Start the badges. They find each other through radio.
+3. To start the show again on all badges, push the lower button of one badge.
+
+If a person near you has a show with the same length and speed, their badges also connect to yours. This occurs although the
+shows are different.
 
 ## Credits
 
-- **Nick ([Nixntric](https://github.com/Nixntric/nicks-badge-firmware))** made the version this one is built on: support for
-  the B1144C, messages played straight from flash, uploads of 32 KB, brightness levels, a display without ghost dots, flash
-  mode without opening the case, and more. See his [README](README-upstream.md) (its flashing instructions are for his
-  version) and the [change log](CHANGELOG.md#nicks-versions).
-- **[FOSSASIA](https://github.com/fossasia/badgemagic-firmware) and the contributors to badgemagic-firmware** worked out the
-  hardware and wrote the original open firmware.
-- **arakonon** made it build with the standard GCC compiler, as Nick's README notes.
-- [wchisp](https://github.com/ch32-rs/wchisp) by the ch32-rs team does the flashing.
+- **Nick ([Nixntric](https://github.com/Nixntric/nicks-badge-firmware))** made the firmware that is the base of this version.
+  Nick added the B1144C, messages directly from flash memory, 32 KB of data, brightness levels and a display without ghost dots.
+  Nick also made it possible to start flash mode with the case closed. Refer to the [README](README-upstream.md) and the
+  [changelog](CHANGELOG.md#nicks-versions). The installation procedure in that README is only for Nick's version.
+- **[FOSSASIA](https://github.com/fossasia/badgemagic-firmware) and the contributors to badgemagic-firmware** found out how the
+  hardware operates. They wrote the first open firmware.
+- **arakonon** made it possible to build the firmware with the standard GCC compiler, as Nick's README tells you.
+- [wchisp](https://github.com/ch32-rs/wchisp) by the ch32-rs team installs the firmware on the chip.
 
-This repository contains the complete history of both projects, so `git log` shows who wrote what. The photos of C3 in
-`assets/` are cut from FOSSASIA's `burn-badge.svg`, with the red marks added.
+This repository contains the full history of the two projects. Use `git log` to see who wrote each part. The photos of C3 in
+`assets/` are parts of `burn-badge.svg` from FOSSASIA. We added the red marks.
 
 ## License
 
-[Apache-2.0](LICENSE.md), like the projects it is based on. Files changed for this version say so at the top.
-WCH's library in `CH5xx_ble_firmware_library/` has its own terms: it is for chips made by WCH.
+The license is [Apache-2.0](LICENSE.md), the same as for the two projects. Each file that we changed has a note at the top.
+The WCH library in `CH5xx_ble_firmware_library/` has its own license. You can use it only with chips from WCH.

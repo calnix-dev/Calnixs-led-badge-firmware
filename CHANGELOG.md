@@ -1,62 +1,72 @@
 # Changelog
 
-Versions with "calnix" are this project's. Below them are [Nick's versions](#nicks-versions), which they are based on.
+The versions with "calnix" are the versions of this project. Their base is [Nick's versions](#nicks-versions), which are below.
 
 ## calnix-v2.4 (2026-12-30)
-- Uploads over Bluetooth can be compressed (zlib), on the new characteristic FEE2, see [FORMAT.md](FORMAT.md). The badge
-  unpacks them while they arrive. They also come in pieces of 57 bytes instead of 16, and can go on after a broken connection.
-  A 48 KB animation took 4 seconds from an iPhone, instead of 4.6 minutes. Space for messages stays the same.
-- Bluetooth is off again after leaving BT-PAIRING with a button. Before, it stayed on until the next restart or upload, and as
-  long as the PIN is off, anyone nearby could send something.
-- With the PIN turned off, uploads over Bluetooth work without sending 0000 first.
-- After an upload over Bluetooth, the badge disconnects and plays.
-- Tested on the B1144_220515, B1144C_250404, B1144C_250901 and B1144C_260404. The last change, turning Bluetooth off after
-  BT-PAIRING, was tested on the B1144C_260404.
+- The badge accepts compressed data (zlib) through Bluetooth, with the new characteristic FEE2. Refer to [FORMAT.md](FORMAT.md).
+  - The badge decompresses the data while it receives the data.
+  - Each step contains 57 bytes. Before, it contained 16 bytes.
+  - The transfer can continue after the connection stops.
+  - An animation of 48 KB from an iPhone was completed in 4 seconds. Before, the time was 4.6 minutes.
+  - The memory for messages did not change.
+- When you go out of BT-PAIRING with a button, Bluetooth goes off. Before, Bluetooth stayed on until the subsequent start or
+  transfer. If the PIN was off, all persons near the badge could send data to it.
+- When the PIN is off, it is not necessary to send 0000 before the data.
+- After a transfer through Bluetooth, the badge disconnects and shows the messages.
+- We did tests on the B1144_220515, B1144C_250404, B1144C_250901 and B1144C_260404. The test of the Bluetooth correction was only
+  on the B1144C_260404.
 
 ## calnix-v2.3 (2026-12-29)
-Only a test version, never released.
-- **Badges that play the same show keep together by radio**, without a cable. Turned on at different times, they find each
-  other within seconds. The lower button restarts the show on all of them. It counts as the same show if it has as many
-  pictures at the same speed, and is the only message on the badge.
+This was only a test version. We did not release it.
+- **Badges that show the same animation stay synchronized through radio.** A cable is not necessary.
+  - You can start the badges at different times. They find each other after some seconds.
+  - The lower button starts the animation again on all badges.
+  - The badges synchronize if their animations have the same number of pictures and the same speed. The animation must be the
+    only message on the badge.
 
 ## calnix-v2.2 (2026-12-29)
-- The flash button is the one on pin PB22 on every board: the upper one on the B1144C_250404 and B1144C_260404, the
-  lower one on the others.
-- Holding it for 5 seconds restarts the chip into flash mode on purpose. Before, the code meant to erase the first block of
-  the firmware, but crashed at `csrci mstatus`, which is not allowed in user mode. The crash handler then did the restart.
-  Nothing is erased now, so the badge starts again if nothing is flashed.
-- Also tested on the B1144C_250404. It takes the same file as the other USB-C boards.
+- On all boards, the flash button is the button on pin PB22. This is the upper button on the B1144C_250404 and B1144C_260404. It
+  is the lower button on the other boards.
+- When you hold the flash button for 5 seconds, the chip starts flash mode correctly. This does not erase data. If you do not
+  install firmware, the badge starts again.
+  - Before, the code tried to erase the first block of the firmware. It failed at the instruction `csrci mstatus`, which is not
+    permitted in user mode. The error handler then started the chip again.
+- We did a test on the B1144C_250404. It uses the same file as the other USB-C boards.
 
 ## calnix-v2.1 (2026-12-29)
-- Animations with shades are timed by the crystal instead of the internal oscillator, which was about 3 seconds off per hour.
-  Two badges started together stay together.
+- Animations with shades use the crystal as their clock. Before, they used the internal oscillator, which had an error of
+  approximately 3 seconds each hour. Two badges that start at the same time stay synchronized.
 
 ## calnix-v2.0 (2026-12-28)
-- Messages are kept in program memory the firmware doesn't need: 256 KB from address 0x30000, instead of 32 KB of data
-  memory. The linker script keeps the firmware below it. Messages from before have to be sent again.
-- Speeds of 40 and 60 pictures a second for animations with shades.
-- Faster uploads over USB.
+- The messages are now in program memory that the firmware does not use. This is 256 KB from address 0x30000. Before, the
+  messages were in 32 KB of data memory. The linker script keeps the firmware below this address.
+- You must send your messages again after you install this version.
+- Animations with shades can have 40 or 60 pictures each second.
+- Transfers through USB are faster.
 
 ## calnix-v1.9 (2026-12-28)
-- Support for the B1144_220515 with Micro USB, as a file of its own.
-- The upper and lower button do the same on the B1144C_250901 and the B1144C_260404. The firmware finds out at the first press
-  how they are wired, and remembers it.
+- The firmware supports the B1144_220515 with Micro USB. This board has a different file.
+- The upper button and the lower button have the same functions on the B1144C_250901 and the B1144C_260404. When you push a button
+  for the first time, the firmware finds out how the buttons are connected. It keeps this data.
 
 ## calnix-v1.8 (2026-12-28)
-- The display is dark during an upload, and a running animation is always stopped first.
+- The display is dark during a transfer. The badge always stops the animation before a transfer.
 
 ## calnix-v1.7 (2026-12-28)
-- Plays the messages right after an upload, instead of "WORD HOMIE" and the menu.
-- Don't use this version: it did not always stop a running animation during an upload.
+- The badge shows the messages immediately after a transfer. Before, it showed "WORD HOMIE" and the menu.
+- Do not use this version. It did not always stop the animation during a transfer.
 
 ## calnix-v1.3 to v1.5 (2026-12-28)
-- Real shades. v1.3 showed them while a computer sent the pictures, v1.4 plays them from the badge, and v1.5 has the final
-  8 shades and up to 30 pictures a second. All parts of a picture are shown in every refresh, so shades don't flicker.
+- The badge shows shades.
+  - In v1.3, a computer sent each picture.
+  - In v1.4, the badge shows the pictures from its memory.
+  - In v1.5, there are 8 shades and a maximum of 30 pictures each second.
+- The badge shows all parts of a picture in each refresh. Thus the shades do not flicker.
 
 ## calnix-v1.0 to v1.2 (2026-12-28)
-- Plays the saved messages right after switching on. The lower button during the startup text opens the menu instead.
-- Own startup text, without FOSSASIA's scrolling text.
-- The display code runs from RAM, and the radio's interrupts go first, for a better Bluetooth connection.
+- The badge shows the messages immediately after it starts. To open the menu, push the lower button while the start text shows.
+- The start text is new. The text from FOSSASIA does not show.
+- The display code operates from RAM, and the radio has the highest priority. This makes the Bluetooth connection better.
 
 # Nick's versions
 

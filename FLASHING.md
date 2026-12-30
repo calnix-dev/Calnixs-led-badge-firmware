@@ -1,45 +1,53 @@
-# From a stock badge to this firmware
+# Install this firmware on a new badge
 
-It takes about 15 minutes, no soldering. You need:
+This procedure is for a badge that has its original firmware. It is approximately 15 minutes long. You do not solder.
 
-- a badge from the [table of supported boards](README.md#supported-boards)
-- a USB cable that carries data
-- something to open the case, and metal tweezers
-- a computer with Windows or Linux
+You must have:
 
-> **Before you start**
-> - The original firmware and its animations can't be saved or restored.
-> - The battery is soldered in, so the board is live even when unplugged. Only touch C3 with the tweezers. Shorting
->   something else can break the board. Never bridge the battery's contacts.
+- A badge from the [table of supported boards](README.md#supported-boards)
+- A USB cable that can move data
+- A tool to open the case
+- Metal tweezers
+- A computer with Windows or Linux
 
-## 1. Check your badge
+> [!WARNING]
+> - You cannot install the original firmware again. You cannot make a copy of it or of its animations.
+> - The battery is always connected. Thus the board has power when the USB cable is disconnected.
+> - Touch only C3 with the tweezers. A short circuit at a different position can cause damage to the board.
+> - Never connect the two contacts of the battery to each other.
 
-Open the case and look at the back of the board.
+## 1. Identify the board
 
-1. The chip has to be a **CH582M**.
-2. The display has to have **44 columns** and 11 rows.
-3. The board number has to be in this table. It also tells you what to use in the next steps.
+1. Open the case.
+2. Look at the rear side of the board.
+3. Make sure that the chip is a **CH582M**.
+4. Make sure that the display has **44 columns** and 11 rows.
+5. Find the board number in this table. Write down the file and the flash button for your board.
 
-| Board | USB port | File | Hold this button in step 4 |
+| Board | USB port | File | Flash button |
 |---|---|---|---|
-| B1144_220515 | Micro USB | `calnix-firmware-v2.4-b1144-microusb.bin` | the one next to the USB port |
-| B1144C_240525 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | the one next to the USB port |
-| B1144C_250404 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | the one **away from** the USB port |
-| B1144C_250901 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | the one next to the USB port |
-| B1144C_260404 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | the one **away from** the USB port |
+| B1144_220515 | Micro USB | `calnix-firmware-v2.4-b1144-microusb.bin` | The button near the USB port |
+| B1144C_240525 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | The button near the USB port |
+| B1144C_250404 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | The button **away from** the USB port |
+| B1144C_250901 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | The button near the USB port |
+| B1144C_260404 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | The button **away from** the USB port |
 
-If one of these doesn't match, stop here. Don't guess the button from a similar number: it changes back and forth.
+> [!WARNING]
+> If the chip, the display or the board number is different, stop here. Do not use the data of a board with a similar number.
 
-## 2. Get the files
+## 2. Download the files
 
-1. Download the file for your board, and `SHA256SUMS`. They are also in the folder [firmware](firmware):
+1. Download the firmware file for your board:
    - USB-C: [calnix-firmware-v2.4-b1144c.bin](https://github.com/calnix-dev/Calnixs-led-badge-firmware/raw/main/firmware/calnix-firmware-v2.4-b1144c.bin)
    - Micro USB: [calnix-firmware-v2.4-b1144-microusb.bin](https://github.com/calnix-dev/Calnixs-led-badge-firmware/raw/main/firmware/calnix-firmware-v2.4-b1144-microusb.bin)
-   - [SHA256SUMS](https://github.com/calnix-dev/Calnixs-led-badge-firmware/raw/main/firmware/SHA256SUMS)
-2. Download [**wchisp**, the nightly build](https://github.com/ch32-rs/wchisp/releases/tag/nightly):
-   `wchisp-win-x64.zip` for Windows or `wchisp-linux-x64.tar.gz` for Linux.
-3. Unpack it and put the firmware file into the same folder as `wchisp`. Open a terminal there.
-4. Check the download. The result has to match the line in `SHA256SUMS` (capitals don't matter):
+2. Download [SHA256SUMS](https://github.com/calnix-dev/Calnixs-led-badge-firmware/raw/main/firmware/SHA256SUMS).
+3. Download the nightly version of [**wchisp**](https://github.com/ch32-rs/wchisp/releases/tag/nightly):
+   - Windows: `wchisp-win-x64.zip`
+   - Linux: `wchisp-linux-x64.tar.gz`
+4. Extract the `wchisp` file.
+5. Put the firmware file in the same folder as `wchisp`.
+6. Open a terminal in that folder.
+7. Calculate the checksum of the firmware file. If you have the Micro USB board, change the file name.
 
    ```powershell
    Get-FileHash calnix-firmware-v2.4-b1144c.bin      # Windows
@@ -47,59 +55,71 @@ If one of these doesn't match, stop here. Don't guess the button from a similar 
    ```sh
    sha256sum calnix-firmware-v2.4-b1144c.bin         # Linux
    ```
+8. Compare the result with the line in `SHA256SUMS`. The two must be the same. Capital letters are not important.
 
-## 3. Set up the computer, once
+The files are also in the folder [firmware](firmware).
+
+## 3. Prepare the computer
+
+Do this step only one time.
 
 ### Windows
 
-`wchisp` needs a driver for the chip's flash mode. Either one is enough:
+`wchisp` must have a driver for the flash mode of the chip. Install **one** of these drivers:
 
-- **WCH's own driver** (used for all our badges). It comes with
-  [WCHISPStudio](https://www.wch-ic.com/downloads/WCHISPTool_Setup_exe.html), or separately as
-  [CH372DRV](https://www.wch-ic.com/downloads/CH372DRV_ZIP.html). It needs the **nightly** `wchisp`: version 0.3.0 can't
-  use this driver.
-- **WinUSB with [Zadig](https://zadig.akeo.ie/)** (not tested by us). The badge has to be in flash mode for this (step 4).
-  It shows up for about 10 seconds as USB ID `4348:55E0`. Choose WinUSB for that device and nothing else.
+| Driver | Where to find it | Notes |
+|---|---|---|
+| **WCH driver** | In [WCHISPStudio](https://www.wch-ic.com/downloads/WCHISPTool_Setup_exe.html), or separately as [CH372DRV](https://www.wch-ic.com/downloads/CH372DRV_ZIP.html) | We used this driver for all our badges. Use the **nightly** version of `wchisp`. Version 0.3.0 cannot use this driver. |
+| **WinUSB** | In [Zadig](https://zadig.akeo.ie/) | We did no test with this driver. |
 
-If Windows says that a `VCRUNTIME` file is missing, install
-[Microsoft's Visual C++ runtime](https://learn.microsoft.com/en-US/cpp/windows/latest-supported-vc-redist).
+To install WinUSB:
+
+1. Start flash mode (step 4). The badge then shows as USB ID `4348:55E0` for approximately 10 seconds.
+2. In Zadig, select WinUSB for this device. Do not change other devices.
+
+If Windows tells you that a `VCRUNTIME` file is missing, install the
+[Visual C++ runtime from Microsoft](https://learn.microsoft.com/en-US/cpp/windows/latest-supported-vc-redist).
 
 ### Linux
 
-All our badges were flashed from Windows. The steps for Linux follow the instructions of `wchisp`. We started it on Ubuntu, but
-have not flashed a badge from there yet.
+We installed the firmware on all our badges from Windows. The steps for Linux are from the instructions of `wchisp`. We started
+`wchisp` on Ubuntu, but we did not install firmware on a badge from there.
 
-The nightly `wchisp` needs Ubuntu 24.04, Debian 13 or newer. Make it executable first:
+The nightly version of `wchisp` operates on Ubuntu 24.04, Debian 13, or later versions.
 
-```sh
-chmod +x wchisp
-```
+1. Make the file executable:
 
-On older systems, take [version 0.3.0](https://github.com/ch32-rs/wchisp/releases/tag/v0.3.0) instead. It doesn't know
-`--retry`, so let the shell repeat it: `until ./wchisp info; do sleep 1; done`, and the same with `flash` in step 6.
+   ```sh
+   chmod +x wchisp
+   ```
+2. Give your user permission to use the flash mode of the chip:
 
-Then allow yourself to use the chip's flash mode without root:
+   ```sh
+   echo 'SUBSYSTEM=="usb", ATTRS{idVendor}=="4348", ATTRS{idProduct}=="55e0", MODE="0666"' | sudo tee /etc/udev/rules.d/50-wchisp.rules
+   sudo udevadm control --reload-rules
+   ```
 
-```sh
-echo 'SUBSYSTEM=="usb", ATTRS{idVendor}=="4348", ATTRS{idProduct}=="55e0", MODE="0666"' | sudo tee /etc/udev/rules.d/50-wchisp.rules
-sudo udevadm control --reload-rules
-```
+On older systems, use [version 0.3.0](https://github.com/ch32-rs/wchisp/releases/tag/v0.3.0). This version does not have the
+option `--retry`. Use a loop in the shell:
+
+- In step 4: `until ./wchisp info; do sleep 1; done`
+- In step 6: the same loop, with the `flash` command
 
 ## 4. Start flash mode
 
-The chip only checks the flash button at the moment it gets power. The battery is always connected, so you have to
-interrupt the power for a moment, by shorting the capacitor **C3**.
+The chip reads the flash button only when it gets power. The battery always supplies power. Thus you must stop the power for a
+moment. To do this, make a short circuit across the capacitor **C3**.
 
 | USB-C boards | Micro USB board |
 |---|---|
 | ![C3 on USB-C boards](assets/c3-usb-c.jpg) | ![C3 on the Micro USB board](assets/c3-micro-usb.jpg) |
-| At the end away from the USB port, between IC1 and RESET | At the end with the USB port, below the outer button |
+| C3 is at the end away from the USB port, between IC1 and RESET. | C3 is at the end with the USB port, below the outer button. |
 
-The USB-C photo is of a similar board. Yours has a RESET button where this one has wires. That button does **not** start
-flash mode.
+The photo for USB-C shows a similar board. Your board has a RESET button at the position of the wires in the photo. The RESET
+button does **not** start flash mode.
 
-1. Plug the badge into the computer.
-2. In the terminal, start this. It waits up to a minute for the badge:
+1. Connect the badge to the computer.
+2. Run this command. It waits a maximum of one minute for the badge.
 
    ```powershell
    .\wchisp.exe --retry 60 info      # Windows
@@ -107,73 +127,96 @@ flash mode.
    ```sh
    ./wchisp --retry 60 info          # Linux
    ```
-3. **Hold the button from the table** and keep holding it.
-4. Touch both ends of C3 with the tweezers for a moment, then let go of C3, then of the button.
+3. **Hold the flash button** from the table. Do not release it.
+4. Touch the two ends of C3 with the tweezers for a moment.
+5. Remove the tweezers from C3.
+6. Release the flash button.
 
-The display goes dark except for **one dot near the middle**. That is flash mode. It ends by itself after about 10 seconds
-if nothing talks to the chip, and nothing has changed then.
+In flash mode, the display is dark and only **one dot near the center** is on.
 
-**If the battery picture comes back instead**, you held the wrong button, or let go of it too early. Check the table and try
-again. Holding the wrong one does no harm.
+If no program uses the chip, flash mode stops after approximately 10 seconds. The badge then starts again without changes.
 
-## 5. Check the chip
+**If the battery symbol shows again**, you held the incorrect button or released the button too early. This does not cause
+damage. Look at the table and do this step again.
 
-`wchisp` now shows what it found. Compare two lines:
+## 5. Examine the chip data
 
-- `Chip: CH582`
-- `CFG_RESET_EN`: `0x1` on the USB-C boards, `0x0` on the Micro USB board
+`wchisp` shows data about the chip. Compare these two lines:
 
-If one is different, stop and don't flash.
+| Line | USB-C boards | Micro USB board |
+|---|---|---|
+| `Chip` | `CH582` | `CH582` |
+| `CFG_RESET_EN` | `0x1` | `0x0` |
 
-## 6. Flash
+> [!WARNING]
+> If one of these values is different, stop here. Do not install the firmware.
 
-Right after that, with the file for your board:
+## 6. Install the firmware
 
-```powershell
-.\wchisp.exe --retry 60 flash calnix-firmware-v2.4-b1144c.bin      # Windows
-```
-```sh
-./wchisp --retry 60 flash calnix-firmware-v2.4-b1144c.bin          # Linux
-```
+1. Immediately after step 5, run this command. If you have the Micro USB board, change the file name.
 
-If flash mode has ended in the meantime, just repeat step 4 while this one waits.
+   ```powershell
+   .\wchisp.exe --retry 60 flash calnix-firmware-v2.4-b1144c.bin      # Windows
+   ```
+   ```sh
+   ./wchisp --retry 60 flash calnix-firmware-v2.4-b1144c.bin          # Linux
+   ```
+2. If flash mode stopped before this, do step 4 again while the command waits.
+3. Wait some seconds. Make sure that the last message is **`Verify OK`**.
 
-It takes a few seconds and has to end with **`Verify OK`**. If it stops halfway, start flash mode again and repeat it: the
-chip's flash mode can't be erased.
+If the installation stops before the end, start flash mode and run the command again. It is not possible to erase the flash
+mode of the chip.
 
-You don't need `wchisp config reset`, which some guides mention. We never used it.
+Some instructions on the internet tell you to use `wchisp config reset`. This command is not necessary. We did not use it.
 
-## 7. Done
+## 7. Do a test of the badge
 
-The badge starts with "CALNIX'S FIRMWARE VERSION (V.2.4)" and then shows its menu, as it has no messages yet. Press each
-button once: that's how the firmware finds out how they are wired on your board, and it remembers it.
+1. Make sure that the badge shows "CALNIX'S FIRMWARE VERSION (V.2.4)". After this text, the badge shows its menu, because it has
+   no messages.
+2. Push each button one time. The firmware then finds out how the buttons are connected. It keeps this data.
+3. Send an animation to the badge from a phone or from a computer. The two procedures are below.
+4. Make sure that all columns of the display come on.
+5. Close the case.
 
-Then send it a first animation:
+**From a phone:**
 
-- **From a phone:** in the badge's menu, go down to BT-PAIRING with the lower button, and hold the upper one to choose it. Open
-  this [web page](https://calnix.dev/led-animation-app/phone/), pick **40C3** and press **Send to badge**. On an iPhone, open the
-  page in the free app [Bluefy](https://apps.apple.com/app/id1492822055), as Safari can't use Bluetooth.
-- **From a computer:** use the [LED badge app](https://github.com/calnix-dev/led-animation-app) over USB. This needs no driver.
+1. In the menu, push the lower button until BT-PAIRING shows.
+2. Hold the upper button to select it.
+3. Open this [web page](https://calnix.dev/led-animation-app/phone/) on the phone. On an iPhone, use the free browser
+   [Bluefy](https://apps.apple.com/app/id1492822055). Safari cannot use Bluetooth.
+4. Select **40C3**.
+5. Tap **Send to badge**.
 
-Check that every column lights up, and close the case. While something plays, hold the lower button to get back to the menu.
+**From a computer:** Use the [LED badge program](https://github.com/calnix-dev/led-animation-app) with the USB cable. A driver is
+not necessary.
 
-## Updating later
+To go back to the menu while an animation shows, hold the lower button.
 
-No need to open the case again. Plug the badge in, start the command from step 6, and hold the **flash button from the
-table for 5 seconds**. Nothing is erased, so if you don't flash, the badge just starts again after about 10 seconds.
+## Install a new version
 
-- On v1.9 to v2.1, hold **both** buttons on the B1144C_260404.
-- Coming from a version before v2.0, send your messages again. They moved to another place.
-- To go back to Nick's firmware on a B1144C, flash
-  [his file](https://github.com/Nixntric/nicks-badge-firmware/releases) the same way.
+You do not open the case for this.
 
-## If something doesn't work
+1. Connect the badge to the computer.
+2. Run the command from step 6 with the new file.
+3. Hold the **flash button from the table for 5 seconds**.
 
-| Problem | Try this |
+This does not erase data. If you do not install firmware, the badge starts again after approximately 10 seconds.
+
+These exceptions apply:
+
+- On the B1144C_260404 with v1.9 to v2.1, hold the **two** buttons.
+- If the badge has a version before v2.0, send your messages again after the installation. The messages now have a different
+  position in the memory.
+- To install Nick's firmware on a B1144C, use the same procedure with
+  [Nick's file](https://github.com/Nixntric/nicks-badge-firmware/releases).
+
+## Problems and solutions
+
+| Problem | Solution |
 |---|---|
-| `No WCH ISP USB device found` | The badge wasn't in flash mode, or only after the time was up. Is the single dot lit? Try another cable: many only charge. |
-| `Failed to open USB device` on Windows | You have the driver from WCH and `wchisp` 0.3.0. Use the nightly build. |
-| `Failed to open USB device` on Linux | Check the udev rule, or try once with `sudo`. |
-| Linux: is it in flash mode at all? | `sudo dmesg -w` shows `idVendor=4348, idProduct=55e0`. |
-| Writing stops halfway | The USB connection dropped. Start flash mode again and repeat. |
-| The badge stays dark after flashing | Start flash mode with C3 again and check that you have the right file. |
+| `wchisp` shows `No WCH ISP USB device found` | The badge was not in flash mode, or it was too late. Make sure that the one dot is on. Use a different USB cable, because many cables only charge. |
+| Windows: `wchisp` shows `Failed to open USB device` | You have the WCH driver and `wchisp` 0.3.0. Use the nightly version. |
+| Linux: `wchisp` shows `Failed to open USB device` | Make sure that the udev rule is correct. As an alternative, use `sudo` one time. |
+| Linux: You do not know if the badge is in flash mode | Run `sudo dmesg -w`. In flash mode, it shows `idVendor=4348, idProduct=55e0`. |
+| The installation stops before the end | The USB connection stopped. Start flash mode and run the command again. |
+| The display stays dark after the installation | Start flash mode with C3 again. Make sure that you have the correct file for your board. |

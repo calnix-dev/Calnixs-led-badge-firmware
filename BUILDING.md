@@ -1,57 +1,78 @@
-# Building the firmware
+# Build the firmware
 
-You need `git`, `make` and the RISC-V compiler
-[xPack GNU RISC-V Embedded GCC **15.2.0-1**](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/tag/v15.2.0-1).
-Other versions may work. With this one, the result is the same as the released files.
+You must have these tools:
+
+- `git`
+- `make`
+- The RISC-V compiler
+  [xPack GNU RISC-V Embedded GCC **15.2.0-1**](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/tag/v15.2.0-1)
+
+With this compiler version, the result is the same as the released files. With other versions, the result can be
+different.
 
 | Board | Option | Result |
 |---|---|---|
 | B1144C (USB-C) | `BOARD=b1144c` | `build/b1144c/badgemagic-ch582.bin` |
 | B1144 (Micro USB) | `BOARD=b1144-microusb` | `build/b1144-microusb/badgemagic-ch582.bin` |
 
-Always give a `BOARD`. Without it you get FOSSASIA's settings for a badge with four buttons, which we haven't tested.
+> [!CAUTION]
+> Always set `BOARD`. If you do not set it, the build uses the FOSSASIA settings for a badge with four buttons. We did no tests
+> with these settings.
 
 ## Linux
 
-Tested on Ubuntu 22.04.
+We did a test of this procedure on Ubuntu 22.04.
 
-```sh
-sudo apt install git make curl
-curl -LO https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v15.2.0-1/xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64.tar.gz
-tar xzf xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64.tar.gz -C ~
-```
+1. Install the tools:
 
-Then, in the folder of this project:
+   ```sh
+   sudo apt install git make curl
+   curl -LO https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v15.2.0-1/xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64.tar.gz
+   tar xzf xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64.tar.gz -C ~
+   ```
 
-```sh
-make -j8 BOARD=b1144c PREFIX=~/xpack-riscv-none-elf-gcc-15.2.0-1/bin/riscv-none-elf-
-```
+2. Go to the folder of this project.
+3. Build the firmware:
+
+   ```sh
+   make -j8 BOARD=b1144c PREFIX=~/xpack-riscv-none-elf-gcc-15.2.0-1/bin/riscv-none-elf-
+   ```
 
 ## Windows
 
-Tested on Windows 11.
+We did a test of this procedure on Windows 11.
 
 1. Install [Git for Windows](https://gitforwindows.org/). It includes Git Bash.
-2. Download and unpack the compiler from the link above, the file ending in `win32-x64.zip`.
-3. Download and unpack [xPack Windows Build Tools](https://github.com/xpack-dev-tools/windows-build-tools-xpack/releases)
-   (we used 4.4.1-3), which contain `make`.
-4. Open **Git Bash** in the folder of this project. Change the first line to where you unpacked the two:
+2. Download the compiler from the link above. Use the file with a name that ends with `win32-x64.zip`.
+3. Download [xPack Windows Build Tools](https://github.com/xpack-dev-tools/windows-build-tools-xpack/releases). They contain
+   `make`. We used version 4.4.1-3.
+4. Extract the two files.
+5. Open **Git Bash** in the folder of this project.
+6. In the first line below, change the two paths to the folders from step 4. Then run the commands:
 
    ```sh
    export PATH="/c/tools/xpack-riscv-none-elf-gcc-15.2.0-1/bin:/c/tools/xpack-windows-build-tools-4.4.1-3/bin:$PATH"
    make -j8 SHELL="C:/Program Files/Git/bin/sh.exe" BOARD=b1144c PREFIX=riscv-none-elf-
    ```
 
-## Compare it with the released files
+## Compare the result with the released files
 
-The Windows build of v2.4 is identical to the released files. The Linux build differs in 4 bytes: a folder name that the
-makers of the compiler left in its C library. It does the same.
+A Windows build of v2.4 is identical to the released files. In a Linux build, 4 bytes are different. These bytes are part of a
+folder name in the C library of the compiler. They have no effect on the operation of the firmware.
 
-## Test before flashing
+## Do the tests before you install the firmware
 
-The tests run the compiled code in an emulator. They check that an upload never writes outside the space for messages, that
-the flash button works, and that starting flash mode erases nothing. Do this after changing `data.c`, `unpack.c`,
-`button.c` or `power.c`: a mistake there can erase the firmware. `sync` and `unpack` take some minutes. Even then, C3 and flashing again repairs it.
+> [!WARNING]
+> Always do these tests after you change `data.c`, `unpack.c`, `button.c` or `power.c`. An error in these files can erase the
+> firmware. If this occurs, start flash mode with C3 and install the firmware again.
+
+The tests run the compiled code in an emulator. They make sure that:
+
+- New data goes only into the memory for messages.
+- The flash button operates correctly.
+- The start of flash mode does not erase data.
+
+Run these commands:
 
 ```sh
 python3 -m venv .venv                                      # Windows: python -m venv .venv
@@ -61,9 +82,12 @@ for test in store boot btn sync unpack; do
 done
 ```
 
-## Making your own version
+The tests `sync` and `unpack` continue for some minutes.
 
-- `VERSION` in the `Makefile` becomes part of the USB serial number, such as `BM1144-C fw: calnix-v2.4 id:...`. The LED badge
-  app reads it to know what the badge can do. If you give your version another name, change `calnix_version()` in the app.
-- The startup text is `CHARGING_TEXT` in `src/main.c`.
-- Flash with [FLASHING.md](FLASHING.md), from step 3.
+## Make your own version
+
+- `VERSION` in the `Makefile` is part of the USB serial number. An example is `BM1144-C fw: calnix-v2.4 id:...`.
+- The LED badge program reads this number to find the functions of the badge. If you use a different name, change
+  `calnix_version()` in the program.
+- The start text is `CHARGING_TEXT` in `src/main.c`.
+- To install your version, start at step 3 of [FLASHING.md](FLASHING.md).
