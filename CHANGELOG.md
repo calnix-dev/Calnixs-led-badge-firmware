@@ -10,8 +10,8 @@ Versions with "calnix" are this project's. Below them are [Nick's versions](#nic
   long as the PIN is off, anyone nearby could send something.
 - With the PIN turned off, uploads over Bluetooth work without sending 0000 first.
 - After an upload over Bluetooth, the badge disconnects and plays.
-- Tested on the B1144_220515, B1144C_250404, B1144C_250901 and B1144C_260404, except for turning Bluetooth off after BT-PAIRING:
-  that was added last and has only run in the emulator so far.
+- Tested on the B1144_220515, B1144C_250404, B1144C_250901 and B1144C_260404. The last change, turning Bluetooth off after
+  BT-PAIRING, was tested on the B1144C_260404.
 
 ## calnix-v2.3 (2026-12-29)
 Only a test version, never released.
