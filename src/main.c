@@ -27,6 +27,12 @@
 
 #include "usb/usb.h"
 #include "legacyctrl.h"
+#ifdef BLE_UNPACK
+#include "unpack.h"
+#endif
+#ifdef RADIO_SYNC
+#include "sync.h"
+#endif
 
 #define NEXT_STATE(v, min, max) \
 				(v)++; \
@@ -155,6 +161,9 @@ static int play_messages(void);
 __HIGH_CODE
 static void bm_transition()
 {
+#ifdef RADIO_SYNC
+	sync_restart(); // with the badges that play along
+#endif
 	if (is_play_sequentially) {
 		is_play_sequentially = 0;
 		bmlist_gohead();
@@ -241,6 +250,9 @@ static int ani_shaded(bm_t *bm)
 	bm->anim_step = (bm->anim_step + 1) % frames;
 	if (shade_usb)
 		return bm->anim_step;
+#ifdef BLE_UNPACK
+	unpack_stop(); // it works in shade_pic
+#endif
 
 	uint16_t planes[SHADE_PLANES][2]; // of a double column
 	for (int x = 0; x < LED_COLS; x++) {
@@ -266,6 +278,32 @@ static int ani_shaded(bm_t *bm)
 	shade_on = 1;
 	return bm->anim_step;
 }
+
+#ifdef RADIO_SYNC
+/* Show the picture that's due by the time shared with the badges near, and return the
+ * ticks until the next one. Woken a bit early, it's still the same picture. */
+static uint32_t shade_synced(bm_t *bm)
+{
+	static int shown;
+	unsigned speed = LEGACY_GET_SPEED(bm->modes);
+	if (speed >= SHADE_SPEEDS)
+		speed = SHADE_SPEEDS - 1;
+
+	uint32_t wait;
+	int frame = sync_frame(bm->width / SHADE_FRAME_COLS, speed, shade_time[speed],
+				data_show_tag(), &wait);
+	if (frame != shown || !shade_on) {
+		uint32_t began = RTC_GetCycle32k();
+		bm->anim_step = shown = frame;
+		ani_shaded(bm);
+		uint32_t took = RTC_GetCycle32k() - began;
+		shade_frames++;
+		if (took > shade_draw_max && took < 0x10000)
+			shade_draw_max = took;
+	}
+	return wait;
+}
+#endif
 
 static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 {
@@ -299,6 +337,13 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		};
 
 		bm_t *bm = bmlist_current();
+#ifdef RADIO_SYNC
+		/* A show, that is, an animation on its own */
+		if (bm->is_shaded && bm->next == bm && !badge_cfg.ble_always_on) {
+			tmos_start_task(common_taskid, ANI_NEXT_STEP, shade_synced(bm));
+			return events ^ ANI_NEXT_STEP;
+		}
+#endif
 		if (bm->is_shaded) {
 			uint32_t began = RTC_GetCycle32k();
 			if (ani_shaded(bm) == 0 && is_play_sequentially)
@@ -405,8 +450,14 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 	}
 
 	if (events & UPLOAD_DONE) {
+#ifdef BLE_UNPACK
+		if (unpack_waits()) {
+			rx_dark = RX_DARK_TICKS;
+			return events ^ UPLOAD_DONE;
+		}
+#endif
 		ble_disable_advertise();
-		return_to_menu();
+		return_to_menu(); // disconnects too, else the radio can't keep shows together
 		play_messages();
 		rx_dark = 0;
 		return events ^ UPLOAD_DONE;
@@ -420,12 +471,19 @@ void ble_setup()
 	ble_hardwareInit();
 	tmos_clockInit();
 
+#ifdef RADIO_SYNC
+	sync_init();
+#endif
 	peripheral_init();
 
 	if (! badge_cfg.ble_always_on) {
 		ble_disable_advertise();
 	}
 
+#ifdef BLE_UNPACK
+	_Static_assert(sizeof(shade_pic) >= UNPACK_SPACE, "no room to unpack");
+	unpack_init(shade_pic);
+#endif
 	devInfo_registerService();
 	legacy_registerService();
 	batt_registerService();
@@ -473,6 +531,9 @@ static void resume_from_streaming()
 
 static void stop_all_animation()
 {
+#ifdef RADIO_SYNC
+	sync_stop();
+#endif
 	if (!shade_usb)
 		shade_on = 0;
 	tmos_stop_task(common_taskid, ANI_NEXT_STEP);
@@ -989,6 +1050,14 @@ static void enter_games_submenu(void)
 void return_to_menu()
 {
     shade_usb = 0;
+#ifdef BLE_UNPACK
+    unpack_stop();
+    /* Bluetooth is only for BT-PAIRING: upstream left it on when leaving that */
+    if (!badge_cfg.ble_always_on) {
+        ble_disable_advertise();
+        ble_disconnect();
+    }
+#endif
     stop_all_animation();
     tmos_stop_task(common_taskid, CLOCK_TICK);
     tmos_stop_task(common_taskid, STOPWATCH_TICK);
@@ -1013,7 +1082,13 @@ void return_to_menu()
 /* Startup screen: the battery beside the firmware name scrolling through once,
  * or until a key is pressed. The battery blinks while charging, otherwise it
  * shows the charge level. Returns whether the lower key was the one pressed. */
+#ifdef BLE_UNPACK
+#define CHARGING_TEXT       "CALNIX'S FIRMWARE VERSION (V.2.4)"
+#elif defined(RADIO_SYNC)
+#define CHARGING_TEXT       "CALNIX'S FIRMWARE VERSION (V.2.3 RADIO TEST)"
+#else
 #define CHARGING_TEXT       "CALNIX'S FIRMWARE VERSION (V.2.2)"
+#endif
 #define CHARGING_TEXT_COL   (15) // right of the battery icon
 #define CHARGING_COL_MS     (20) // scroll speed, per column
 #define CHARGING_BLINK_MS   (500)
@@ -1107,6 +1182,12 @@ static int play_messages(void)
  * milliseconds at a time, leaving one column lit, which flashes brightly. */
 void handle_before_rx()
 {
+#ifdef BLE_UNPACK
+	unpack_stop();
+#endif
+#ifdef RADIO_SYNC
+	sync_stop();
+#endif
 	tmos_stop_task(common_taskid, UPLOAD_DONE); // of an upload just before this one
 	tmos_stop_task(common_taskid, ANI_NEXT_STEP);
 	tmos_stop_task(common_taskid, ANI_MARQUE);
@@ -1135,7 +1216,12 @@ void handle_after_rx()
         stop_all_animation();
         /* Not right away: this may run in the USB interrupt, and over Bluetooth
          * the phone still has to hear that the last packet arrived */
+#ifdef BLE_UNPACK
+        /* The phone asks whether it's done, and then disconnects */
+        tmos_start_task(common_taskid, UPLOAD_DONE, (unpack_ended() ? 1500000 : 200000) / 625);
+#else
         tmos_start_task(common_taskid, UPLOAD_DONE, 200000 / 625);
+#endif
     }
 }
 
@@ -1159,7 +1245,10 @@ static void set_radio_first(int on)
  *        1 interrupt rate (Hz), 2 park mode, 3 strong-drive threshold, 4 brightness,
  *        6 brightness evening (percent, see release_after()),
  *        7 radio interrupts first (0 or 1, see set_radio_first()),
- *        8, 9, 10 as 1, 3 and 6, for shades
+ *        8, 9, 10 as 1, 3 and 6, for shades,
+ *        11 keep time with other badges by radio (0 or 1)
+ *   'Y'                   report how that goes, see sync_report(); "DIAG", 'y', then
+ *                         the values
  * Packets end in 0xA6 0xD1 so image data can't be mistaken for one. The report
  * goes back as a 64-byte input report: "DIAG", 'r', then u32 LE values. */
 static void diag_command(uint8_t *buf, uint16_t len)
@@ -1182,8 +1271,24 @@ static void diag_command(uint8_t *buf, uint16_t len)
 			break;
 		case 9: shade_strong_thres = v; break;
 		case 10: shade_comp = v > 100 ? 100 : v; break;
+#ifdef RADIO_SYNC
+		case 11: sync_enable(v != 0); break;
+#endif
 		}
 	}
+
+#ifdef RADIO_SYNC
+	if (buf[4] == 'Y') {
+		uint32_t v[SYNC_REPORT_VALUES];
+		_Static_assert(8 + sizeof(v) <= sizeof(diag_reply), "report too long");
+		sync_report(v);
+		memset(diag_reply, 0, sizeof(diag_reply));
+		memcpy(diag_reply, "DIAGy", 5);
+		memcpy(diag_reply + 8, v, sizeof(v));
+		tmos_set_event(common_taskid, DIAG_REPLY);
+		return;
+	}
+#endif
 
 	uint32_t vals[] = {
 		FREQ_SYS / R32_TMR0_CNT_END,
@@ -1224,6 +1329,9 @@ static void shade_command(uint8_t *buf)
 		if (plane >= SHADE_PLANES || count > 27 || col + count > LED_COLS || ((col | count) & 1))
 			break;
 		shade_usb = 1;
+#ifdef BLE_UNPACK
+		unpack_stop();
+#endif
 		for (int k = 0; k < count; k += 2) {
 			uint8_t *c = buf + 8 + 2 * k;
 			led_prepare((col + k) / 2, c[0] | c[1] << 8, c[2] | c[3] << 8,

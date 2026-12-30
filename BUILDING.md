@@ -44,26 +44,26 @@ Tested on Windows 11.
 
 ## Compare it with the released files
 
-The Windows build of v2.2 is identical to the released files. The Linux build differs in 4 bytes: a folder name that the
+The Windows build of v2.4 is identical to the released files. The Linux build differs in 4 bytes: a folder name that the
 makers of the compiler left in its C library. It does the same.
 
 ## Test before flashing
 
 The tests run the compiled code in an emulator. They check that an upload never writes outside the space for messages, that
-the flash button works, and that starting flash mode erases nothing. Do this after changing `data.c`, `button.c` or
-`power.c`: a mistake there can erase the firmware. Even then, C3 and flashing again repairs it.
+the flash button works, and that starting flash mode erases nothing. Do this after changing `data.c`, `unpack.c`,
+`button.c` or `power.c`: a mistake there can erase the firmware. `sync` and `unpack` take some minutes. Even then, C3 and flashing again repairs it.
 
 ```sh
 python3 -m venv .venv                                      # Windows: python -m venv .venv
 .venv/bin/pip install -r tests/requirements.txt            # Windows: .venv/Scripts/pip
-for test in store boot btn; do
+for test in store boot btn sync unpack; do
     .venv/bin/python tests/emu_$test.py build/b1144c/badgemagic-ch582
 done
 ```
 
 ## Making your own version
 
-- `VERSION` in the `Makefile` becomes part of the USB serial number, such as `BM1144-C fw: calnix-v2.2 id:...`. The LED badge
+- `VERSION` in the `Makefile` becomes part of the USB serial number, such as `BM1144-C fw: calnix-v2.4 id:...`. The LED badge
   app reads it to know what the badge can do. If you give your version another name, change `calnix_version()` in the app.
 - The startup text is `CHARGING_TEXT` in `src/main.c`.
 - Flash with [FLASHING.md](FLASHING.md), from step 3.

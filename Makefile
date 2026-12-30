@@ -35,8 +35,12 @@ OPT = -Os
 #######################################
 # Part of the USB serial number, by which programs know what the badge can do: keep the form
 # calnix-vMAJOR.MINOR. The startup text is CHARGING_TEXT in src/main.c.
-VERSION = calnix-v2.2
-VERSION_ABBR = v2.2
+VERSION = calnix-v2.4
+VERSION_ABBR = v2.4
+
+# What this version adds, see CHANGELOG.md. 0 leaves it out
+RADIO_SYNC ?= 1
+BLE_UNPACK ?= 1
 
 #######################################
 # key count variant
@@ -189,6 +193,18 @@ CFLAGS += -DHARDWARE_REV3=$(HARDWARE_REV3)
 endif
 
 CFLAGS += -DHW_KEY_COUNT=$(KEY_COUNT)
+
+# Keep shows on several badges together by radio
+ifeq ($(RADIO_SYNC), 1)
+CFLAGS += -DRADIO_SYNC=1
+C_SOURCES += src/sync.c
+endif
+
+# Take compressed uploads over Bluetooth
+ifeq ($(BLE_UNPACK), 1)
+CFLAGS += -DBLE_UNPACK=1
+C_SOURCES += src/unpack.c
+endif
 
 CFLAGS += -DVERSION='"$(VERSION)"' -DVERSION_ABBR='"$(VERSION_ABBR)"'
 CFLAGS += -DCLK_OSC32K=2

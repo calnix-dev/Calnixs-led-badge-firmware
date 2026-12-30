@@ -5,6 +5,7 @@ Firmware for 44×11 LED name badges with a **WCH CH582M** chip: real shades, ani
 which is based on [FOSSASIA's badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware).
 
 - **[FLASHING.md](FLASHING.md): from a stock badge to this firmware, on Windows or Linux**
+- [firmware](firmware): the finished files, v2.4
 - [BUILDING.md](BUILDING.md): build it yourself, on Windows or Linux
 - [CHANGELOG.md](CHANGELOG.md): every version
 - [FORMAT.md](FORMAT.md): what to send to the badge, for people who write programs
@@ -26,19 +27,21 @@ All of them have a CH582M, 44×11 LEDs, two buttons and a soldered battery. Open
 
 The numbers don't tell which button it is: the 250404 has it at the other end than the boards before and after it.
 
-Each of these was flashed and tested on a real badge. Anything else is untested: other board numbers, badges with four
+Each of these was flashed and tested on a real badge, the B1144C_240525 last with v2.2. Anything else is untested: other board numbers, badges with four
 buttons, 48 or 55 columns, or another chip.
 
 The two files are not interchangeable: one LED line is on another pin, which is the reset pin on the USB-C boards.
 
 ## What's new since Nick's v1.4.0
 
-| | Nick's v1.4.0 | This firmware (v2.2) |
+| | Nick's v1.4.0 | This firmware (v2.4) |
 |---|---|---|
 | Brightness of a dot | on or off | **8 shades** |
 | Animations | up to 8 pictures a second | **up to 60** with shades |
 | Space for messages | 32 KB | **256 KB**, in program memory the firmware doesn't need |
-| Timing | internal oscillator, about 3 seconds off per hour | shades: the crystal, so that several badges stay together |
+| Timing | internal oscillator, about 3 seconds off per hour | shades: the crystal |
+| Several badges as one display | | **keep together by radio**, no cable |
+| Uploads over Bluetooth | 16 bytes at a time: minutes | also **compressed**: seconds |
 | After switching on, and after an upload | opens the menu | **plays your messages** |
 | Boards | B1144C | also the **B1144 with Micro USB**, and the **B1144C_250404** and **B1144C_260404**, whose buttons are wired the other way round |
 | Hold the flash button for 5 s | starts flash mode, but by way of a crash | starts flash mode on purpose. Nothing is erased, so without flashing the badge starts again |
@@ -51,7 +54,14 @@ fixes. Messages in the format of the original firmware still work.
 - The badge plays your messages as soon as it is on. To get the menu instead, press the lower button while the startup text
   scrolls by.
 - Send animations over USB with the LED badge app that goes with this firmware (see [led-animation-app](https://github.com/calnix-dev/led-animation-app)), or with any program for the original badges.
-- **Bluetooth:** the code for uploads is still there, for FOSSASIA's Badge Magic app. This version was only tested over USB.
+- **From a phone:** choose BT-PAIRING in the menu and use the [phone app](https://calnix.dev/led-animation-app/phone/). It is a
+  web page, for browsers with Web Bluetooth. On an iPhone, open it in the free app Bluefy. Other apps for the original badges
+  should work too, but this wasn't tested.
+- **PIN:** it is off at first, so anyone nearby can send something while a badge is in BT-PAIRING. Turn it on in the menu, under
+  security.
+- **Several badges:** send each its part of a show, all with as many pictures at the same speed. They find each other by radio.
+  The lower button restarts the show on all of them. Badges of someone else nearby join in if their show is as long and as
+  fast as yours, even if it is another one.
 
 ## Credits
 

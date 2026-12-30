@@ -32,7 +32,7 @@ typedef struct {
 	 * nibble of byte k): bits 0-1 rows at top and bottom minus 1, bits 2-3
 	 * columns at the sides minus 1 */
 	uint8_t border_size[4];
-	uint8_t pad2[2];
+	uint8_t pad2[2]; // for radio sync: which show this is, or 0
 	uint8_t timestamp[6];
 	uint8_t ext_magic[2]; // "TL" when the extension fields (invert, shaded, bands) are valid
 	uint8_t invert;       // bitmask: show message n inverted, lighting the empty space too
@@ -84,6 +84,9 @@ static inline uint16_t bswap16(uint16_t i) {
 uint32_t bigendian16_sum(uint16_t *s, int len);
 
 void data_get_header(data_legacy_t *buf);
+#ifdef RADIO_SYNC
+uint16_t data_show_tag(void);
+#endif
 
 void data_cache_clear(void);
 uint16_t bm_col(bm_t *bm, int x);
@@ -92,6 +95,11 @@ bm_t *flash2newbm(uint32_t n);
 void data_upload_start(void);
 int data_upload_feed(const uint8_t *buf, uint16_t n);
 data_legacy_t *data_upload_header(void);
+#ifdef BLE_UNPACK
+void data_upload_hold(void);
+int data_upload_commit(void);
+uint8_t data_upload_peek(uint32_t pos);
+#endif
 
 int data_tail_write(uint16_t offs, const void *buf, uint16_t len);
 

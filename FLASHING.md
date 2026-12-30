@@ -22,27 +22,30 @@ Open the case and look at the back of the board.
 
 | Board | USB port | File | Hold this button in step 4 |
 |---|---|---|---|
-| B1144_220515 | Micro USB | `calnix-firmware-v2.2-b1144-microusb.bin` | the one next to the USB port |
-| B1144C_240525 | USB-C | `calnix-firmware-v2.2-b1144c.bin` | the one next to the USB port |
-| B1144C_250404 | USB-C | `calnix-firmware-v2.2-b1144c.bin` | the one **away from** the USB port |
-| B1144C_250901 | USB-C | `calnix-firmware-v2.2-b1144c.bin` | the one next to the USB port |
-| B1144C_260404 | USB-C | `calnix-firmware-v2.2-b1144c.bin` | the one **away from** the USB port |
+| B1144_220515 | Micro USB | `calnix-firmware-v2.4-b1144-microusb.bin` | the one next to the USB port |
+| B1144C_240525 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | the one next to the USB port |
+| B1144C_250404 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | the one **away from** the USB port |
+| B1144C_250901 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | the one next to the USB port |
+| B1144C_260404 | USB-C | `calnix-firmware-v2.4-b1144c.bin` | the one **away from** the USB port |
 
 If one of these doesn't match, stop here. Don't guess the button from a similar number: it changes back and forth.
 
 ## 2. Get the files
 
-1. Download the file for your board and `SHA256SUMS` from this project's **Releases** page.
+1. Download the file for your board, and `SHA256SUMS`. They are also in the folder [firmware](firmware):
+   - USB-C: [calnix-firmware-v2.4-b1144c.bin](https://github.com/calnix-dev/Calnixs-led-badge-firmware/raw/main/firmware/calnix-firmware-v2.4-b1144c.bin)
+   - Micro USB: [calnix-firmware-v2.4-b1144-microusb.bin](https://github.com/calnix-dev/Calnixs-led-badge-firmware/raw/main/firmware/calnix-firmware-v2.4-b1144-microusb.bin)
+   - [SHA256SUMS](https://github.com/calnix-dev/Calnixs-led-badge-firmware/raw/main/firmware/SHA256SUMS)
 2. Download [**wchisp**, the nightly build](https://github.com/ch32-rs/wchisp/releases/tag/nightly):
    `wchisp-win-x64.zip` for Windows or `wchisp-linux-x64.tar.gz` for Linux.
 3. Unpack it and put the firmware file into the same folder as `wchisp`. Open a terminal there.
 4. Check the download. The result has to match the line in `SHA256SUMS` (capitals don't matter):
 
    ```powershell
-   Get-FileHash calnix-firmware-v2.2-b1144c.bin      # Windows
+   Get-FileHash calnix-firmware-v2.4-b1144c.bin      # Windows
    ```
    ```sh
-   sha256sum calnix-firmware-v2.2-b1144c.bin         # Linux
+   sha256sum calnix-firmware-v2.4-b1144c.bin         # Linux
    ```
 
 ## 3. Set up the computer, once
@@ -127,10 +130,10 @@ If one is different, stop and don't flash.
 Right after that, with the file for your board:
 
 ```powershell
-.\wchisp.exe --retry 60 flash calnix-firmware-v2.2-b1144c.bin      # Windows
+.\wchisp.exe --retry 60 flash calnix-firmware-v2.4-b1144c.bin      # Windows
 ```
 ```sh
-./wchisp --retry 60 flash calnix-firmware-v2.2-b1144c.bin          # Linux
+./wchisp --retry 60 flash calnix-firmware-v2.4-b1144c.bin          # Linux
 ```
 
 If flash mode has ended in the meantime, just repeat step 4 while this one waits.
@@ -142,9 +145,17 @@ You don't need `wchisp config reset`, which some guides mention. We never used i
 
 ## 7. Done
 
-The badge starts with "CALNIX'S FIRMWARE VERSION (V.2.2)" and then shows its menu, as it has no messages yet. Press each
-button once: that's how the firmware finds out how they are wired on your board, and it remembers it. Send something to it,
-check that every column lights up, and close the case.
+The badge starts with "CALNIX'S FIRMWARE VERSION (V.2.4)" and then shows its menu, as it has no messages yet. Press each
+button once: that's how the firmware finds out how they are wired on your board, and it remembers it.
+
+Then send it a first animation:
+
+- **From a phone:** in the badge's menu, go down to BT-PAIRING with the lower button, and hold the upper one to choose it. Open
+  the [phone app](https://calnix.dev/led-animation-app/phone/), pick **40C3** and press **Send to badge**. On an iPhone, open the
+  page in the free app [Bluefy](https://apps.apple.com/app/id1492822055), as Safari can't use Bluetooth.
+- **From a computer:** use the [LED badge app](https://github.com/calnix-dev/led-animation-app) over USB. This needs no driver.
+
+Check that every column lights up, and close the case. While something plays, hold the lower button to get back to the menu.
 
 ## Updating later
 

@@ -1,3 +1,4 @@
+/* Changed for Calnix's firmware, see CHANGELOG.md */
 #include "CH58xBLE_LIB.h"
 #include "setup.h"
 #include "../config.h"
@@ -6,6 +7,9 @@
 #define ADV_UUID    (0xFEE0)
 
 static uint8 taskid = INVALID_TASK_ID;
+#ifdef BLE_UNPACK
+static uint8 wanted = TRUE; // whether to advertise when nobody is connected
+#endif
 
 typedef struct
 {
@@ -92,7 +96,11 @@ static void link_onTerminated(gapRoleEvent_t *pe)
 	gapTerminateLinkEvent_t *event = (gapTerminateLinkEvent_t *)pe;
 	GAPRole_TerminateLink(pe->linkCmpl.connectionHandle);
 	legacy_reset_auth(); //clears authorised flag on disconnect
+#ifdef BLE_UNPACK
+	enable_advertising(wanted); // not while playing: the radio keeps shows together then
+#else
 	enable_advertising(TRUE);
+#endif
 
 	if(event->connectionHandle == conn_list.connHandle) {
 		conn_list.connHandle = GAP_CONNHANDLE_INIT;
@@ -178,14 +186,28 @@ static uint16 peripheral_task(uint8 task_id, uint16 events)
 void ble_enable_advertise()
 {
 	uint8 e = TRUE;
+#ifdef BLE_UNPACK
+	wanted = TRUE;
+#endif
 	GAPRole_SetParameter(GAPROLE_ADVERT_ENABLED, sizeof(uint8), &e);
 }
 
 void ble_disable_advertise()
 {
 	uint8 e = FALSE;
+#ifdef BLE_UNPACK
+	wanted = FALSE;
+#endif
 	GAPRole_SetParameter(GAPROLE_ADVERT_ENABLED, sizeof(uint8), &e);
 }
+
+#ifdef BLE_UNPACK
+void ble_disconnect(void)
+{
+	if (conn_list.connHandle != GAP_CONNHANDLE_INIT)
+		GAPRole_TerminateLink(conn_list.connHandle);
+}
+#endif
 
 // len should not exceed 20 chars excluding null-terminate char. Otherwise it
 // will be trimmed off and return -1

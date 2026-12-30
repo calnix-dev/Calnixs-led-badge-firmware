@@ -6,6 +6,12 @@
 #include "legacyctrl.h"
 #include "CH58x_common.h"
 #include "usb/usb.h"
+#ifdef BLE_UNPACK
+#include "config.h"
+/* No log over USB: it waits up to 10 ms for every packet, and takes space */
+#define snprintf(...) 0
+#define cdc_tx_poll(buf, len, wait) ((void)(buf), (void)(len))
+#endif
 
 static uint16_t auth_code = 0;
 static uint8_t  authorized = 0;
@@ -21,6 +27,14 @@ void legacy_reset_auth()
 	authorized = 0;
 }
 
+#ifdef BLE_UNPACK
+/* Whether a PIN has to come first */
+int legacy_locked(void)
+{
+	return badge_cfg.ble_security && !authorized;
+}
+#endif
+
 int legacy_ble_rx(uint8_t *val, uint16_t len)
 {
 	_TRACE();
@@ -34,7 +48,11 @@ int legacy_ble_rx(uint8_t *val, uint16_t len)
 		return -1;
 	}
 
+#ifdef BLE_UNPACK
+	if (legacy_locked()) {
+#else
 	if (!authorized) {
+#endif
 		if (!memcmp(val, "wang", 4)) {
 			char buf[32];
 			int blen = snprintf(buf, sizeof(buf), "BLE: rejected - not authed\n");

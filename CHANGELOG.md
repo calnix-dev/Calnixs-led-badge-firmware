@@ -2,6 +2,23 @@
 
 Versions with "calnix" are this project's. Below them are [Nick's versions](#nicks-versions), which they are based on.
 
+## calnix-v2.4 (2026-12-30)
+- Uploads over Bluetooth can be compressed (zlib), on the new characteristic FEE2, see [FORMAT.md](FORMAT.md). The badge
+  unpacks them while they arrive. They also come in pieces of 57 bytes instead of 16, and can go on after a broken connection.
+  A 48 KB animation took 4 seconds from an iPhone, instead of 4.6 minutes. Space for messages stays the same.
+- Bluetooth is off again after leaving BT-PAIRING with a button. Before, it stayed on until the next restart or upload, and as
+  long as the PIN is off, anyone nearby could send something.
+- With the PIN turned off, uploads over Bluetooth work without sending 0000 first.
+- After an upload over Bluetooth, the badge disconnects and plays.
+- Tested on the B1144_220515, B1144C_250404, B1144C_250901 and B1144C_260404, except for turning Bluetooth off after BT-PAIRING:
+  that was added last and has only run in the emulator so far.
+
+## calnix-v2.3 (2026-12-29)
+Only a test version, never released.
+- **Badges that play the same show keep together by radio**, without a cable. Turned on at different times, they find each
+  other within seconds. The lower button restarts the show on all of them. It counts as the same show if it has as many
+  pictures at the same speed, and is the only message on the badge.
+
 ## calnix-v2.2 (2026-12-29)
 - The flash button is the one on pin PB22 on every board: the upper one on the B1144C_250404 and B1144C_260404, the
   lower one on the others.

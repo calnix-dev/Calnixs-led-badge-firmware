@@ -26,6 +26,15 @@ void data_get_header(data_legacy_t *buf)
 	memcpy(buf, STORE(0), LEGACY_HEADER_SIZE);
 }
 
+#ifdef RADIO_SYNC
+/* Tells apart shows as long as each other, if whoever sent them filled it in */
+uint16_t data_show_tag(void)
+{
+	const uint8_t *tag = STORE(offsetof(data_legacy_t, pad2));
+	return tag[0] | tag[1] << 8;
+}
+#endif
+
 /* Messages are read from flash as they're shown, not loaded into RAM: flash has
  * room for 256 KB of them, RAM for only a few. A message is
  * stored as 8-column strips of 11 bytes, one per row, the leftmost column in
@@ -140,6 +149,9 @@ static struct {
 	uint32_t pos, len, erased;
 	uint32_t written; // up to here; the bytes from here to pos wait in page
 	int receiving;
+#ifdef BLE_UNPACK
+	int hold; // leave the header to data_upload_commit()
+#endif
 } up;
 
 void data_upload_start(void)
@@ -227,6 +239,10 @@ int data_upload_feed(const uint8_t *buf, uint16_t n)
 	if (store_flush())
 		goto fail;
 	up.receiving = 0;
+#ifdef BLE_UNPACK
+	if (up.hold)
+		return 1;
+#endif
 	if (store_write(0, up.header, LEGACY_HEADER_SIZE))
 		return -3;
 	return 1;
@@ -234,6 +250,29 @@ fail:
 	up.receiving = 0;
 	return -2;
 }
+
+#ifdef BLE_UNPACK
+/* After data_upload_start(): once all is there, wait for data_upload_commit() */
+void data_upload_hold(void)
+{
+	up.hold = 1;
+}
+
+int data_upload_commit(void)
+{
+	return store_write(0, up.header, LEGACY_HEADER_SIZE);
+}
+
+/* A byte of the upload going on that already came in, 0 beyond them */
+uint8_t data_upload_peek(uint32_t pos)
+{
+	if (pos >= up.pos)
+		return 0;
+	if (pos < LEGACY_HEADER_SIZE)
+		return up.header[pos];
+	return pos < up.written ? *STORE(pos) : up.page[pos % EEPROM_PAGE_SIZE];
+}
+#endif
 
 uint16_t data_read_highscore(void)
 {
